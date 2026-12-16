@@ -2,13 +2,54 @@
   "_doc": "Toon look library. Each look becomes one EEVEE material in look_library.blend (built by build_library.py). base_color 'maya' means: take the colour from the object's Maya shader. bands are Constant Color Ramp stops [position, multiplier colour] applied to the Shader-to-RGB light value. outline width is in Maya centimetres. Bands above 1.0 brighten (a small highlight band). type 'pop' = comic halftone look (screen-space dots, hatching).",
   "pop_comic": {
     "label": "Pop-art comic (halftone + hatching)",
-    "type": "pop",
     "base_color": "maya",
-    "dots_per_screen": 75,
-    "dots_below": 0.6,
-    "max_dot": 0.58,
-    "hatch_below": 0.22,
+    "bands": [
+      [
+        0.0,
+        [
+          0.55,
+          0.35,
+          0.9
+        ]
+      ],
+      [
+        0.45,
+        [
+          1.0,
+          1.0,
+          1.0
+        ]
+      ]
+    ],
     "saturation": 1.5,
+    "halftone": {
+      "per_screen": 75,
+      "below": 0.6,
+      "max_dot": 0.58,
+      "angle": 45.0,
+      "color": null,
+      "darken": 0.35
+    },
+    "hatching": {
+      "per_screen": 110.0,
+      "below": 0.22,
+      "width": 0.28,
+      "angle": -45.0,
+      "color": [
+        0.06,
+        0.04,
+        0.12
+      ]
+    },
+    "rim": {
+      "threshold": 0.2,
+      "color": [
+        0.15,
+        0.9,
+        1.0
+      ],
+      "mode": "replace"
+    },
     "outline": {
       "width_cm": 0.5,
       "color": [
@@ -16,39 +57,66 @@
         0.02,
         0.08
       ]
-    },
-    "shadow_mult": [
-      0.55,
-      0.35,
-      0.9
-    ],
-    "rim": {
-      "threshold": 0.66,
-      "color": [
-        0.15,
-        0.9,
-        1.0
-      ]
     }
   },
   "pop_skin": {
     "label": "Pop-art skin (warm dots)",
-    "type": "pop",
     "base_color": [
       1.0,
       0.78,
       0.62
     ],
-    "dots_per_screen": 75,
-    "dots_below": 0.7,
-    "max_dot": 0.5,
-    "hatch_below": 0.1,
-    "dot_color": [
-      0.85,
-      0.35,
-      0.35
+    "bands": [
+      [
+        0.0,
+        [
+          0.85,
+          0.5,
+          0.75
+        ]
+      ],
+      [
+        0.45,
+        [
+          1.0,
+          1.0,
+          1.0
+        ]
+      ]
     ],
     "saturation": 1.2,
+    "halftone": {
+      "per_screen": 75,
+      "below": 0.7,
+      "max_dot": 0.5,
+      "angle": 45.0,
+      "color": [
+        0.85,
+        0.35,
+        0.35
+      ],
+      "darken": 0.35
+    },
+    "hatching": {
+      "per_screen": 110.0,
+      "below": 0.1,
+      "width": 0.28,
+      "angle": -45.0,
+      "color": [
+        0.06,
+        0.04,
+        0.12
+      ]
+    },
+    "rim": {
+      "threshold": 0.7,
+      "color": [
+        1.0,
+        0.35,
+        0.75
+      ],
+      "mode": "replace"
+    },
     "outline": {
       "width_cm": 0.4,
       "color": [
@@ -56,35 +124,38 @@
         0.05,
         0.08
       ]
-    },
-    "shadow_mult": [
-      0.85,
-      0.5,
-      0.75
-    ],
-    "rim": {
-      "threshold": 0.7,
-      "color": [
-        1.0,
-        0.35,
-        0.75
-      ]
     }
   },
   "pop_ground": {
     "label": "Pop-art ground (big dots)",
-    "type": "pop",
     "base_color": "maya",
-    "dots_per_screen": 45,
-    "dots_below": 0.5,
-    "max_dot": 0.5,
-    "hatch_below": 0.0,
+    "bands": [
+      [
+        0.0,
+        [
+          0.6,
+          0.4,
+          0.85
+        ]
+      ],
+      [
+        0.45,
+        [
+          1.0,
+          1.0,
+          1.0
+        ]
+      ]
+    ],
     "saturation": 1.5,
-    "shadow_mult": [
-      0.6,
-      0.4,
-      0.85
-    ]
+    "halftone": {
+      "per_screen": 45,
+      "below": 0.5,
+      "max_dot": 0.5,
+      "angle": 45.0,
+      "color": null,
+      "darken": 0.35
+    }
   },
   "cel_2d": {
     "label": "Cel 2D (anime two-tone, cool shadow)",
@@ -173,7 +244,8 @@
         0.25,
         0.25,
         0.3
-      ]
+      ],
+      "mode": "add"
     },
     "outline": {
       "width_cm": 0.35,
@@ -215,7 +287,8 @@
         0.25,
         0.12,
         0.1
-      ]
+      ],
+      "mode": "add"
     },
     "outline": {
       "width_cm": 0.25,
@@ -300,7 +373,8 @@
         0.35,
         0.45,
         0.6
-      ]
+      ],
+      "mode": "add"
     },
     "outline": {
       "width_cm": 0.4,
@@ -426,7 +500,6 @@
         ]
       ]
     ],
-    "saturation": 1.0,
     "halftone": {
       "per_screen": 80.0,
       "below": 0.62,
