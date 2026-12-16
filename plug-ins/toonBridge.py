@@ -15,7 +15,7 @@ import sys
 import maya.api.OpenMaya as om
 import maya.cmds as cmds
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 
 
 def maya_useNewAPI():

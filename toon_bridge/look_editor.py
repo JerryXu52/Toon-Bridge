@@ -935,6 +935,11 @@ class LookEditor(MayaQWidgetDockableMixin, QtWidgets.QWidget):
             btn.setEnabled(not maya)
             self._set(["base_color"], "maya" if maya else list(btn.rgb))
         combo.currentIndexChanged.connect(mode)
+        steps = Slider(0, 12, 0)
+        steps.setValue(float(lk["texture_steps"]))
+        steps.setToolTip(tr("Photo textures print in this many steps per colour channel. 0 keeps the photo."))
+        steps.valueChanged.connect(lambda v: self._set(["texture_steps"], 0 if round(v) < 2 else int(round(v))))
+        self.inspector.addRow(tr("Texture steps"), steps)
 
     def _inspect_bands(self, lk):
         self.ramp = RampEditor()

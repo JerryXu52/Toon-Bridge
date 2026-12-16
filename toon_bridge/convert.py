@@ -90,19 +90,34 @@ def sun_strength(intensity):
     return intensity * math.pi
 
 
-def point_power(intensity, decay_rate):
+def point_power(intensity, decay_rate, subject_cm=100.0):
     """Maya point/spot intensity -> Blender point/spot power in watts.
 
-    Approximate. Maya's "no decay" light has no physical equivalent; we treat
-    it as if the light were 1 m away from the subject. Quadratic decay in Maya
-    is in cm, so the 1/d^2 term differs by 100^2 between programs.
-    A Blender point light of power P gives irradiance P / (4 pi d^2) at d metres.
+    Maya:    brightness = I / d^decay      (d in cm; decay 0 none, 1 linear, 2 quadratic, 3 cubic)
+    Blender: brightness = P / (4 pi^2 d^2) (d in m; real lights always fall off with d^2)
+    Quadratic matches at every distance. The others are matched at the subject's distance, so the
+    subject is as bright as in Maya and only things much nearer or farther differ.
+    (measured against Maya Software by tests/light_types.py)
     """
-    if decay_rate == 2:      # quadratic: I / d_cm^2 = I / (10000 d_m^2)
-        return intensity * 4 * math.pi / 10000.0 * math.pi
-    if decay_rate == 1:      # linear: no exact match, use 1 m reference
-        return intensity / 100.0 * 4 * math.pi * math.pi
-    return intensity * 4 * math.pi * math.pi   # no decay, 1 m reference
+    d = max(subject_cm, 1.0)
+    return intensity * 4 * math.pi ** 2 * d ** (2 - decay_rate) / 10000.0
+
+
+def area_power(intensity, decay_rate, subject_cm=100.0, size_cm2=1.0):
+    """Maya area light intensity -> Blender area light power in watts.
+
+    Maya:    brightness = pi^2 I size / d^(2 + decay), where size is the area in cm^2 with the
+             light's Normalize off and 1 with it on (the default)
+    Blender: brightness = P / (pi^2 d^2)
+    """
+    d = max(subject_cm, 1.0)
+    return intensity * size_cm2 * math.pi ** 4 / d ** decay_rate / 10000.0
+
+
+def arnold_area_power(intensity, size_cm2=1.0):
+    """Arnold quad/disk/cylinder light (intensity x 2^exposure) -> watts. Approximate: from Arnold's
+    documented units (radiance = intensity / area when normalized), not measured."""
+    return intensity * size_cm2 * math.pi / 10000.0
 
 
 def clip(near_cm, far_cm):

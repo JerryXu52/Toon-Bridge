@@ -9,7 +9,7 @@
   "%d lights are not converted (e.g. Arnold lights).": "%d 盏灯光不会被转换（例如 Arnold 灯光）。",
   "%d lines, below %.2f": "%d 条线，低于 %.2f",
   "%d meshes": "%d 个网格",
-  "%d meshes are mirrored; outlines may render inside out.": "%d 个网格被镜像；描边可能会内外翻转。",
+  "%d mirrored meshes: fine, they render like the others": "%d 个镜像网格：没有问题，渲染效果与其他网格相同",
   "%d meshes have no look; they will use toon_auto.": "%d 个网格没有外观；将使用 toon_auto。",
   "%d meshes send their colour map": "%d 个网格会发送其颜色贴图",
   "%d meshes share a name; Blender would not know which look goes where.": "%d 个网格重名；Blender 无法判断哪个外观对应哪个物体。",
@@ -203,7 +203,7 @@
   "New": "新建",
   "New scene with both assets at the same scale, under one light setup": "新建场景：两个资产比例统一，共用一套灯光",
   "No camera chosen.": "未选择摄影机。",
-  "No directional light: Blender will add a default sun.": "没有平行光：Blender 将添加一个默认日光。",
+  "No light that casts shadows: Blender will add a default sun.": "没有能投射阴影的灯光：Blender 将添加一个默认日光。",
   "No negative scale": "无负缩放",
   "No visible meshes.": "没有可见的网格。",
   "Object": "物体",
@@ -225,7 +225,7 @@
   "Play demo": "播放演示",
   "Play it here, or scrub it on the camera in the viewport.": "在这里播放，或在视口中通过摄影机拖动查看。",
   "Playback": "播放范围",
-  "Point/spot/area intensity is approximate; directional is exact.": "点光源/聚光灯/区域光的强度为近似值；平行光是精确的。",
+  "Point, spot and area lights match Maya at the subject; far from it they can differ.": "点光源、聚光灯和区域光在主体处与 Maya 一致；离主体较远的地方可能有差异。",
   "Pop-Art Comic": "波普艺术漫画",
   "Pop-art car fabric (no rim)": "波普汽车织物（无边缘光）",
   "Pop-art car leather (soft sheen)": "波普汽车皮革（柔和光泽）",
@@ -369,5 +369,9 @@
   "the scene check found a problem (%s). Fix it in the panel's step 2, or use Swatch.": "场景检查发现了问题（%s）。请在面板第 2 步中修复，或改用样本球。",
   "to": "至",
   "— none —": "— 无 —",
-  "🌐 Pick the interface language at the top right": "🌐 在右上角选择界面语言"
+  "🌐 Pick the interface language at the top right": "🌐 在右上角选择界面语言",
+  "Texture steps": "贴图色阶数",
+  "Photo textures print in this many steps per colour channel. 0 keeps the photo.": "照片贴图的每个颜色通道按此色阶数印刷。0 表示保留原照片。",
+  "The faces with this material. Its look applies on every mesh that mixes materials.": "使用此材质的面。该外观会应用于所有混用多种材质的网格。",
+  "— the object's look —": "— 使用物体的外观 —"
 }

@@ -24,6 +24,7 @@ DEFAULTS = {
     "base_color": "maya",
     "bands": [[0.0, [0.45, 0.42, 0.6]], [0.4, [1.0, 1.0, 1.0]]],
     "saturation": 1.0,
+    "texture_steps": 0,        # photo textures: print them in this many steps per channel; 0 = as they are
     "specular": {"enabled": False, "roughness": 0.3, "threshold": 0.5, "color": [1.0, 1.0, 1.0]},
     "halftone": {"enabled": False, "per_screen": 70.0, "below": 0.75, "max_dot": 0.6,
                  "angle": 45.0, "color": None, "darken": 0.35},
@@ -49,12 +50,14 @@ def normalize(look):
     """Any stored look (old cel / old pop / new) -> the full template dict with every key."""
     look = copy.deepcopy(look or {})
     if look.get("type") == "pop" and "halftone" not in look:     # the first pop-art format
+        look.setdefault("texture_steps", 5)
         mult = look.get("shadow_mult", [0.78, 0.74, 0.92])
         new = {
             "label": look.get("label", "Pop look"),
             "base_color": look.get("base_color", "maya"),
             "bands": [[0.0, mult], [look.get("lit_above", 0.45), [1.0, 1.0, 1.0]]],
             "saturation": look.get("saturation", 1.35),
+            "texture_steps": look["texture_steps"],
             "halftone": {"enabled": True, "per_screen": look.get("dots_per_screen", 70.0),
                          "below": look.get("dots_below", 0.75), "max_dot": look.get("max_dot", 0.6),
                          "color": look.get("dot_color"), "darken": 0.35},
@@ -77,7 +80,8 @@ def normalize(look):
                 look[key] = {"enabled": False}
         if look.get("rim") and "mode" not in look["rim"]:
             look["rim"]["mode"] = "add"
-    look.pop("type", None)
+    if look.pop("type", None) == "pop":
+        look.setdefault("texture_steps", 5)
     full = _merge(DEFAULTS, look)
     full["bands"] = sorted([[float(p), list(c)] for p, c in full["bands"]], key=lambda b: b[0]) or DEFAULTS["bands"]
     return full
@@ -89,6 +93,8 @@ def compact(look):
     out = {"label": look["label"], "base_color": look["base_color"], "bands": look["bands"]}
     if abs(look["saturation"] - 1.0) > 1e-6:
         out["saturation"] = look["saturation"]
+    if look["texture_steps"]:
+        out["texture_steps"] = look["texture_steps"]
     for key in OPTIONAL:
         node = look[key]
         if node.get("enabled"):

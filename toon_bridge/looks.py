@@ -341,7 +341,11 @@ def material_parts(transform):
 
 
 def assign_to_material(look, sg):
-    """Give one shading group its own look (for meshes that mix materials)."""
+    """Give one shading group its own look (for meshes that mix materials). None: follow the object."""
+    if look is None:
+        if cmds.attributeQuery(LOOK_ATTR, node=sg, exists=True):
+            cmds.setAttr(sg + "." + LOOK_ATTR, "", type="string")
+        return
     if not cmds.attributeQuery(LOOK_ATTR, node=sg, exists=True):
         cmds.addAttr(sg, longName=LOOK_ATTR, dataType="string")
     cmds.setAttr(sg + "." + LOOK_ATTR, look, type="string")

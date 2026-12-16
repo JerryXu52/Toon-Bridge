@@ -43,6 +43,14 @@ class LookdefsTest(unittest.TestCase):
         self.assertEqual(again, full)
         self.assertNotIn("specular", lookdefs.compact(full))
 
+    def test_texture_steps_survive_saving(self):
+        """1.0.0 lost this: saving in the Look Editor switched off the flat print colours on photos."""
+        saved = lookdefs.compact({"type": "pop", "base_color": "maya"})
+        self.assertEqual(lookdefs.normalize(saved)["texture_steps"], 5)
+        looks = json.load(open(LOOKS))
+        for name in ("pop_comic", "pop_skin", "pop_ground"):
+            self.assertEqual(lookdefs.normalize(looks[name])["texture_steps"], 5, name)
+
 
 if __name__ == "__main__":
     unittest.main()

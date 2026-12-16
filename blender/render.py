@@ -114,12 +114,12 @@ def load_image(path):
     return img
 
 
-def textured_copy(mat, path, obj_name, posterize=False):
+def textured_copy(mat, path, obj_name, steps=0):
     """Per-object copy of a look whose base colour comes from the Maya texture.
 
-    The look's 'Maya colour' Attribute node is swapped for an Image Texture
-    (UVs come across in the Alembic). Pop looks posterize the texture into
-    flat steps (Vector Math > Snap) so it reads as printed colour, not a photo.
+    The look's 'Maya colour' Attribute node is swapped for an Image Texture (UVs come across in the
+    Alembic). With `steps`, a photo prints as flat colours: each channel is rounded to that many steps,
+    spaced evenly to the eye, and the look's saturation boost is toned down (photos already have theirs).
     """
     new = mat.copy()
     new.name = "%s__%s" % (mat.name, obj_name)
@@ -130,18 +130,38 @@ def textured_copy(mat, path, obj_name, posterize=False):
             img.image = load_image(path)
             img.location = n.location
             out = img.outputs["Color"]
-            if posterize:
-                snap = nodes.new("ShaderNodeVectorMath")
-                snap.operation = "SNAP"
-                snap.inputs[1].default_value = (0.2, 0.2, 0.2)
-                snap.location = (n.location.x + 200, n.location.y)
-                links.new(out, snap.inputs[0])
-                out = snap.outputs[0]
+            if steps:
+                out = print_steps(nodes, links, out, steps, n.location)
             for link in list(n.outputs["Color"].links):
                 links.new(out, link.to_socket)
             nodes.remove(n)
+    if steps and "TB Saturation" in nodes:
+        s = nodes["TB Saturation"].inputs["Saturation"]
+        s.default_value = 1.0 + (s.default_value - 1.0) * 0.3
     say("TEXTURE", obj_name, os.path.basename(path))
     return new
+
+
+def print_steps(nodes, links, colour, steps, at):
+    """Round a colour to `steps` levels per channel, in gamma 2.2 so dark tones keep theirs."""
+    def add(kind, dx, **attrs):
+        n = nodes.new(kind)
+        n.location = (at.x + dx, at.y - 160)
+        for k, v in attrs.items():
+            setattr(n, k, v)
+        return n
+    size = 1.0 / max(1, steps - 1)
+    to_eye, half, snap, back = (add("ShaderNodeGamma", 200), add("ShaderNodeVectorMath", 400, operation="ADD"),
+                                add("ShaderNodeVectorMath", 600, operation="SNAP"), add("ShaderNodeGamma", 800))
+    to_eye.inputs["Gamma"].default_value = 1 / 2.2
+    half.inputs[1].default_value = (size / 2,) * 3
+    snap.inputs[1].default_value = (size,) * 3
+    back.inputs["Gamma"].default_value = 2.2
+    links.new(colour, to_eye.inputs["Color"])
+    links.new(to_eye.outputs[0], half.inputs[0])
+    links.new(half.outputs[0], snap.inputs[0])
+    links.new(snap.outputs[0], back.inputs["Color"])
+    return back.outputs[0]
 
 
 def import_geometry(shot, shot_dir):
@@ -181,7 +201,7 @@ def assign_parts(ob, parts, mats, looks):
         tag = "%s_%s" % (ob.name, part.get("material", slot))
         tex = part.get("texture")
         if texture_exists(tex):
-            mat = textured_copy(mats[look], tex, tag, posterize=looks[look].get("type") == "pop")
+            mat = textured_copy(mats[look], tex, tag, steps=lookdefs.normalize(looks[look])["texture_steps"])
         else:
             mat = colour_copy(mats[look], part.get("color", [0.8, 0.8, 0.8]), tag)
         ob.data.materials.append(mat)
@@ -281,7 +301,7 @@ def apply_looks(shot, imported, looks, outlines_on, hull=True):
             mat = own[look]
             tex = info.get("texture")
             if texture_exists(tex):
-                mat = textured_copy(mat, tex, ob.name, posterize=looks[look].get("type") == "pop")
+                mat = textured_copy(mat, tex, ob.name, steps=lookdefs.normalize(looks[look])["texture_steps"])
             ob.data.materials.append(mat)
             # one material for every face (Alembic face sets would add more slots)
             for poly in ob.data.polygons:
@@ -355,6 +375,8 @@ def key_matrix(ob, rows, frame):
     ob.matrix_world = Matrix(rows)
     ob.keyframe_insert("location", frame=frame)
     ob.keyframe_insert("rotation_euler", frame=frame)
+    if any(abs(s - 1.0) > 1e-5 for s in ob.scale):          # area lights are sized by their scale
+        ob.keyframe_insert("scale", frame=frame)
 
 
 def build_camera(shot):
@@ -451,6 +473,33 @@ def _ambient_of(lights, frame):
     return amb
 
 
+def subject_distance(position):
+    """Distance in cm from a light to the shot's objects: the median over meshes of the nearest point of
+    each one's bounding box. Lights without Maya's quadratic decay are matched at this distance."""
+    from mathutils import Vector
+    out = []
+    for ob in bpy.context.scene.objects:
+        if ob.type != "MESH":
+            continue
+        pts = [ob.matrix_world @ Vector(c) for c in ob.bound_box]
+        near = Vector([min(max(position[i], min(p[i] for p in pts)), max(p[i] for p in pts)) for i in range(3)])
+        out.append((near - Vector(position)).length / convert.CM_TO_M)
+    out.sort()
+    return out[len(out) // 2] if out else 100.0
+
+
+def light_power(L, v, kind, rows):
+    """Blender power for one Maya point, spot or area light at one frame."""
+    d = subject_distance([r[3] for r in rows[:3]])
+    if kind != "AREA":
+        return convert.point_power(v["intensity"], L.get("decay", 0), d)
+    side = [math.sqrt(sum(rows[r][c] ** 2 for r in range(3))) for c in (0, 1)]          # the light's scale
+    size = 1.0 if v.get("normalize", True) else 4.0 * side[0] * side[1]
+    if L.get("renderer") == "arnold":
+        return convert.arnold_area_power(v["intensity"], size)
+    return convert.area_power(v["intensity"], L.get("decay", 0), d, size)
+
+
 AMBIENT_KEYS = {}     # frame -> ambient fill colour, keyed onto the world after setup_world
 
 
@@ -485,7 +534,7 @@ def build_lights(shot):
             if kind == "SUN":
                 data.energy = convert.sun_strength(v["intensity"])
             else:
-                data.energy = convert.point_power(v["intensity"], L.get("decay", 0))
+                data.energy = light_power(L, v, kind, convert.matrix(v["matrix"]))
             data.keyframe_insert("energy", frame=f)
             if "emit_diffuse" in v:
                 data.diffuse_factor = 1.0 if v["emit_diffuse"] else 0.0

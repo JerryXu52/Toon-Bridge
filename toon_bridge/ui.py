@@ -519,7 +519,8 @@ class ToonBridgePanel(MayaQWidgetDockableMixin, QtWidgets.QWidget):
         card.body.addWidget(self.obj_filter)
         self.obj_table = QtWidgets.QTreeWidget()
         self.obj_table.setHeaderLabels([tr("Object"), tr("Look"), tr("Strength")])
-        self.obj_table.setRootIsDecorated(False)
+        self.obj_table.setRootIsDecorated(True)          # meshes with several materials open up
+        self.obj_table.setIndentation(14)
         self.obj_table.setAlternatingRowColors(True)
         self.obj_table.setSelectionMode(QtWidgets.QAbstractItemView.ExtendedSelection)
         self.obj_table.setColumnWidth(0, 150)
@@ -531,7 +532,7 @@ class ToonBridgePanel(MayaQWidgetDockableMixin, QtWidgets.QWidget):
         self.obj_table.setMinimumHeight(180)
         self.obj_table.itemSelectionChanged.connect(self._table_to_maya_selection)
         self.obj_table.itemDoubleClicked.connect(
-            lambda it, _c: self.open_look_editor(looks_mod.get_look(it.data(0, QtCore.Qt.UserRole))))
+            lambda it, _c: self.open_look_editor(self._row_look(it)))
         self.obj_table.setToolTip(tr("Double-click an object to edit its look"))
         card.body.addWidget(self.obj_table)
 
@@ -725,8 +726,42 @@ class ToonBridgePanel(MayaQWidgetDockableMixin, QtWidgets.QWidget):
                 combo.setCurrentIndex(0)
             combo.currentIndexChanged.connect(lambda _i, tt=t, c=combo: self._row_look_changed(tt, c))
             self.obj_table.setItemWidget(it, 1, combo)
+            self._material_rows(it, t)
         self._building_table = False
         self._filter_table(self.obj_filter.text())
+
+    def _material_rows(self, item, transform):
+        """One row per material under a mesh that mixes materials, each with its own look."""
+        parts = looks_mod.material_parts(transform)
+        for part in parts:
+            sg = part["material"]
+            shaders = cmds.listConnections(sg + ".surfaceShader") or [sg]
+            row = QtWidgets.QTreeWidgetItem([shaders[0], "", ""])
+            row.setData(0, QtCore.Qt.UserRole, transform)
+            row.setData(0, QtCore.Qt.UserRole + 1, sg)
+            row.setToolTip(0, tr("The faces with this material. Its look applies on every mesh that mixes materials."))
+            item.addChild(row)
+            own = looks_mod.get_look(sg)
+            combo = self._look_combo(own)
+            combo.insertItem(0, tr("— the object's look —"), None)
+            if not own:
+                combo.setCurrentIndex(0)
+            combo.currentIndexChanged.connect(lambda _i, s=sg, c=combo: self._material_look_changed(s, c))
+            self.obj_table.setItemWidget(row, 1, combo)
+        item.setExpanded(bool(parts))
+
+    def _material_look_changed(self, sg, combo):
+        if self._building_table:
+            return
+        look = combo.currentData()
+        looks_mod.assign_to_material(look, sg)
+        self.status("%s → %s" % (sg, look or tr("— the object's look —")))
+        QtCore.QTimer.singleShot(0, self.refresh_table)       # other meshes may share the material
+
+    @staticmethod
+    def _row_look(item):
+        sg = item.data(0, QtCore.Qt.UserRole + 1)
+        return (looks_mod.get_look(sg) if sg else None) or looks_mod.get_look(item.data(0, QtCore.Qt.UserRole))
 
     def _row_look_changed(self, transform, combo):
         if self._building_table:

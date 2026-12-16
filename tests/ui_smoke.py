@@ -13,6 +13,8 @@ import os
 import sys
 
 faulthandler.enable()
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")     # no windows: with macOS's own, processEvents never returns
+os.environ.setdefault("TOON_BRIDGE_LANG", "en")               # the checks read English labels
 from PySide6 import QtCore, QtWidgets  # noqa: E402
 app = QtWidgets.QApplication(["ui_smoke"])   # before Maya, or Maya makes a non-GUI Qt app
 import maya.standalone  # noqa: E402
@@ -88,6 +90,30 @@ check("switching style restyles style/auto looks", looks.get_look("|bean_GRP|bea
 check("...but keeps the look picked by hand", looks.get_look(target) == "manga_ink")
 panel.choose_style("pop")
 check("check is green after fixing", panel.run_check())
+
+two = cmds.polyCube(name="two_mats")[0]
+for i, faces in enumerate(("f[0:2]", "f[3:5]")):
+    sh = cmds.shadingNode("lambert", asShader=True, name="partMat%d" % i)
+    sg = cmds.sets(renderable=True, noSurfaceShader=True, empty=True, name="partSG%d" % i)
+    cmds.connectAttr(sh + ".outColor", sg + ".surfaceShader")
+    cmds.sets("%s.%s" % (two, faces), edit=True, forceElement=sg)
+looks.assign("cel_2d", [cmds.ls(two, long=True)[0]])
+panel.refresh_table()
+rows = [panel.obj_table.topLevelItem(i) for i in range(panel.obj_table.topLevelItemCount())]
+row = [r for r in rows if r.text(0) == "two_mats"][0]
+check("a mesh with two materials shows a row for each", row.childCount() == 2 and
+      all(r.childCount() == 0 for r in rows if r is not row))
+combo = panel.obj_table.itemWidget(row.child(1), 1)
+check("...following the object until told otherwise", combo.currentData() is None)
+sg = row.child(1).data(0, QtCore.Qt.UserRole + 1)
+combo.setCurrentIndex(combo.findData("flat_ink"))
+check("a material can have its own look", sorted(p["look"] for p in looks.material_parts(cmds.ls(two, long=True)[0]))
+      == ["cel_2d", "flat_ink"])
+combo.setCurrentIndex(0)
+check("...and go back to the object's", not looks.get_look(sg))
+cmds.delete(two)
+app.processEvents()
+panel.refresh_table()
 
 cmds.currentTime(40)
 panel._time_changed()        # in the GUI a timeChanged scriptJob calls this; mayapy has no scriptJobs

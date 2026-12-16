@@ -20,7 +20,31 @@ LIGHT_TYPES = {
     "spotLight": "spot",
     "areaLight": "area",
     "ambientLight": "ambient",
+    "aiAreaLight": "area",           # Arnold; the types exist only while its plug-in is loaded
+    "aiSkyDomeLight": "ambient",
 }
+
+
+def light_shapes():
+    """Every light in the scene that can be converted, Arnold's included."""
+    found = cmds.ls(lights=True, long=True) or []
+    known = set(cmds.allNodeTypes())
+    for kind in ("aiAreaLight", "aiSkyDomeLight"):
+        if kind in known:
+            found += [s for s in cmds.ls(type=kind, long=True) or [] if s not in found]
+    return found
+
+
+def unread_lights():
+    """Lights that will not be converted: unsupported types, or Arnold lights without its plug-in."""
+    out = []
+    for shape in cmds.ls(lights=True, long=True) or []:
+        if cmds.nodeType(shape) not in LIGHT_TYPES:
+            out.append(cmds.listRelatives(shape, parent=True, fullPath=True)[0])
+    for node in cmds.ls(type="unknownDag", long=True) or []:
+        if "Light" in (cmds.unknownNode(node, query=True, realClassName=True) or ""):
+            out.append(node)
+    return out
 
 DEFAULT_SETTINGS = {
     "outlines": True,
@@ -113,20 +137,31 @@ def _visible_at(node, f):
     return True
 
 
+def _exposure(shape, f):
+    """2^exposure for Arnold lights, and for Maya lights when Arnold is the scene's renderer."""
+    arnold = cmds.nodeType(shape).startswith("ai")
+    attr = "exposure" if arnold else "aiExposure"
+    if not cmds.attributeQuery(attr, node=shape, exists=True):
+        return 1.0
+    if not arnold and cmds.getAttr("defaultRenderGlobals.currentRenderer") != "arnold":
+        return 1.0
+    return 2.0 ** cmds.getAttr(shape + "." + attr, time=f)
+
+
 def _light_frame(shape, t, kind, f):
     """Every light parameter that changes the Blender render, at frame f (raw Maya values)."""
     g = lambda a: cmds.getAttr(shape + "." + a, time=f)
     has = lambda a: cmds.attributeQuery(a, node=shape, exists=True)
     v = {
         "matrix": cmds.getAttr(t + ".worldMatrix[0]", time=f),
-        "intensity": g("intensity"),
+        "intensity": g("intensity") * _exposure(shape, f),
         "color": list(g("color")[0]),
         "visible": _visible_at(shape, f),
     }
     if kind != "ambient":
         v["emit_diffuse"] = bool(g("emitDiffuse")) if has("emitDiffuse") else True
         v["emit_specular"] = bool(g("emitSpecular")) if has("emitSpecular") else True
-        v["shadows"] = bool((has("useRayTraceShadows") and g("useRayTraceShadows")) or
+        v["shadows"] = bool(g("aiCastShadows")) if has("aiCastShadows") and cmds.nodeType(shape).startswith("ai") else bool((has("useRayTraceShadows") and g("useRayTraceShadows")) or
                             (has("useDepthMapShadows") and g("useDepthMapShadows")))
         v["shadow_color"] = list(g("shadColor")[0]) if has("shadColor") else [0.0, 0.0, 0.0]
     if kind == "directional" and has("lightAngle"):
@@ -137,6 +172,8 @@ def _light_frame(shape, t, kind, f):
         v["cone_deg"] = g("coneAngle")
         v["penumbra_deg"] = g("penumbraAngle")
         v["dropoff"] = g("dropoff")
+    if kind == "area":
+        v["normalize"] = bool(g("normalize")) if has("normalize") else False
     if kind == "ambient" and has("ambientShade"):
         v["ambient_shade"] = g("ambientShade")
     return v
@@ -146,7 +183,7 @@ def light_data(frames):
     """Lights for shot.json. Every render-relevant parameter is sampled per frame, so a change made
     in Maya (by hand or animated) reaches Blender. Lights hidden on every frame are left out."""
     out = []
-    for shape in cmds.ls(lights=True, long=True) or []:
+    for shape in light_shapes():
         kind = LIGHT_TYPES.get(cmds.nodeType(shape))
         t = cmds.listRelatives(shape, parent=True, fullPath=True)[0]
         if kind is None:
@@ -163,6 +200,8 @@ def light_data(frames):
         }
         if kind in ("point", "spot", "area") and cmds.objExists(shape + ".decayRate"):
             L["decay"] = cmds.getAttr(shape + ".decayRate")
+        if cmds.nodeType(shape).startswith("ai"):
+            L["renderer"] = "arnold"
         if kind == "spot":
             L["cone_deg"] = first["cone_deg"]
             L["penumbra_deg"] = first["penumbra_deg"]
@@ -208,7 +247,7 @@ def light_signature():
     """Cheap fingerprint of every light's current state (for live light sync)."""
     f = cmds.currentTime(q=True)
     sig = []
-    for shape in cmds.ls(lights=True, long=True) or []:
+    for shape in light_shapes():
         kind = LIGHT_TYPES.get(cmds.nodeType(shape))
         if kind:
             t = cmds.listRelatives(shape, parent=True, fullPath=True)[0]

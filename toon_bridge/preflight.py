@@ -85,7 +85,7 @@ def check_looks(meshes):
 
 
 def check_negative_scale(meshes):
-    """Negative scale flips normals, which turns the inverted-hull outline inside out."""
+    """Mirrored meshes. They render correctly (tests/limits_smoke.py), so this only informs."""
     bad = []
     for t in meshes:
         m = cmds.xform(t, query=True, worldSpace=True, matrix=True)
@@ -95,28 +95,28 @@ def check_negative_scale(meshes):
         if det < 0:
             bad.append(t)
     if bad:
-        return Result("No negative scale", WARN, tr("%d meshes are mirrored; outlines may render inside out.") % len(bad), bad)
+        return Result("No negative scale", OK, tr("%d mirrored meshes: fine, they render like the others") % len(bad), bad)
     return Result("No negative scale", OK, "")
 
 
 def check_lights():
     kinds = {}
-    for s in cmds.ls(lights=True, long=True) or []:
+    for s in exporter.light_shapes():
         kinds.setdefault(cmds.nodeType(s), []).append(cmds.listRelatives(s, parent=True, fullPath=True)[0])
-    if not kinds.get("directionalLight"):
+    other = exporter.unread_lights()
+    if not any(kinds.get(k) for k in exporter.LIGHT_TYPES if exporter.LIGHT_TYPES[k] != "ambient") and not other:
         def fix():
             l = cmds.directionalLight(name="toonKeyLightShape", intensity=1.0)
             t = cmds.listRelatives(l, parent=True)[0]
             cmds.rotate(-50, -40, 0, t)
-        return Result("Key light", WARN, tr("No directional light: Blender will add a default sun."),
+        return Result("Key light", WARN, tr("No light that casts shadows: Blender will add a default sun."),
                       fix=fix, fix_label=tr("Add directional light"))
-    other = [t for k, ts in kinds.items() if k not in exporter.LIGHT_TYPES for t in ts]
-    approx = kinds.get("pointLight", []) + kinds.get("spotLight", []) + kinds.get("areaLight", [])
+    approx = [t for k in ("pointLight", "spotLight", "areaLight", "aiAreaLight") for t in kinds.get(k, [])]
     if other:
         return Result("Key light", WARN, tr("%d lights are not converted (e.g. Arnold lights).") % len(other), other)
     if approx:
-        return Result("Key light", WARN, tr("Point/spot/area intensity is approximate; directional is exact."), approx)
-    return Result("Key light", OK, tr("%d directional") % len(kinds["directionalLight"]))
+        return Result("Key light", WARN, tr("Point, spot and area lights match Maya at the subject; far from it they can differ."), approx)
+    return Result("Key light", OK, tr("%d directional") % len(kinds.get("directionalLight", [])))
 
 
 def check_textures(meshes):

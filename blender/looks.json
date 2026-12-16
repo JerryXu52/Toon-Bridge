@@ -57,7 +57,8 @@
         0.02,
         0.08
       ]
-    }
+    },
+    "texture_steps": 5
   },
   "pop_skin": {
     "label": "Pop-art skin (warm dots)",
@@ -124,7 +125,8 @@
         0.05,
         0.08
       ]
-    }
+    },
+    "texture_steps": 5
   },
   "pop_ground": {
     "label": "Pop-art ground (big dots)",
@@ -155,7 +157,8 @@
       "angle": 45.0,
       "color": null,
       "darken": 0.35
-    }
+    },
+    "texture_steps": 5
   },
   "cel_2d": {
     "label": "Cel 2D (anime two-tone, cool shadow)",

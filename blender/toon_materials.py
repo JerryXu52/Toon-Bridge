@@ -481,6 +481,7 @@ def setup_render(scene, width, height, samples=16, transparent=False):
     ee.use_raytracing = False
     ee.use_fast_gi = False
     ee.shadow_ray_count = 1
+    ee.light_threshold = 0.0001                        # do not cut faint lights short
     ee.shadow_resolution_scale = 1.0
     pools = [i.identifier for i in ee.bl_rna.properties["shadow_pool_size"].enum_items]
     ee.shadow_pool_size = max(pools, key=int)          # room for fine shadow edges in big scenes

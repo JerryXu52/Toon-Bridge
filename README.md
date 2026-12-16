@@ -255,11 +255,13 @@ the shot; `toon_bridge.launcher.build_command(shot_json)` gives the Blender comm
 | `blender -b --python tests/graph_roundtrip_blender.py` | every library look, plus a graph with a frame, a reroute and a node group: node tree → JSON → rebuilt → identical JSON |
 | `python3 -m unittest tests.test_graph_model` | node-graph editing rules: unique names, connect replaces, removing a node drops its links |
 | `python3 -m unittest tests.test_lookdefs` | every library look fits the template; old formats convert; save/load round-trips |
-| `mayapy tests/ui_smoke.py`: loads the plug-in and drives the real panel | 28/28: plug-in load/unload, style cards assign looks by name, per-object looks, Fix all, render a frame and a range through the background Blender job, viewer follows the timeline, image plane on the camera, Export MP4 |
+| `mayapy tests/ui_smoke.py`: loads the plug-in and drives the real panel | 32/32: plug-in load/unload, style cards assign looks by name, per-object looks, Fix all, render a frame and a range through the background Blender job, viewer follows the timeline, image plane on the camera, Export MP4 |
 | `mayapy tests/scene_setup_smoke.py` | 19/19: match an earlier render, character + vehicle scene (scale, ground, one light setup), strength per scene and per group, normal light level, line choice and strength survive refresh, save and reopen |
 | `python3 tests/test_styles.py` | looks guessed from names use whole words: `Door_Rear` is not an ear, `Headlight` not a head |
 | Live test in Maya 2026 on a 510-mesh car, through the real panel (2026-12-16, [image](docs/images/vehicle_test.jpg)) | strength 40% and 100%, key light halved with live sync, and *Match an earlier render* all render, about 10–15 s per 1920×1080 frame. Render View shows the file's exact pixel values (background 192, 114, 206); before the fix it showed 208, 153, 199 |
-| `python3 tests/test_i18n.py` | all 370 interface strings translated into Chinese and Spanish, with the same `%d`/`%s` placeholders in the same order |
+| `mayapy tests/light_types.py`: point, spot and area lights at two distances and three decay rates, Maya Software vs Blender | 19/19 within 0.05 of Maya's brightness at the subject |
+| `mayapy tests/limits_smoke.py` | UDIM tiles, two materials on one mesh, a mirrored mesh (identical to its twin), the colour offset at the frame edge, Arnold lights (stand-in nodes) |
+| `python3 tests/test_i18n.py` | all 375 interface strings translated into Chinese and Spanish, with the same `%d`/`%s` placeholders in the same order |
 | `mayapy tests/i18n_smoke.py --shots docs/images` | 31/31: panel and Look Editor built in each language with no English left on buttons; a rebuilt panel keeps the frame range, quality and advanced settings; the Look Editor keeps unsaved edits |
 | `mayapy demo/make_video.py` | renders the shot 3 ways (Maya Software, hull, ink) and builds the demo video |
 
@@ -326,16 +328,14 @@ tested on my own skinned demo character.
 
 ## What doesn't work yet
 
-* **Textures**: one colour map per object is used (no UDIMs, no per-face materials);
-  photo textures look garish with the pop look's saturation boost.
-* **Misregistration wraps at the frame edge** (a 3-px coloured line on the opposite border).
+* **Textures**: only the colour map is used (no bump, normal or opacity maps).
 * **Halftone dots are screen-locked**: they don't stick to the surface when the camera moves (that's the printed look, but some shots may want object-space dots).
-* **Point/spot/area light intensity** is approximate (directional is exact);
-  Arnold lights (aiAreaLight, skydome) are not converted.
-* **Multiple materials on one mesh** (per-face shading groups) get one look for the whole mesh.
+* **Lights without quadratic decay** match Maya at the subject; much nearer or farther they differ, because
+  Blender's lights always fall off with distance.
+* **Arnold lights**: area and skydome lights are converted, but their brightness has not been compared with an
+  Arnold render. Other Arnold lights, and a skydome's image, are not converted.
 * **Freestyle lines near intersections**: geometry pushed through other geometry
   (e.g. feet sunk into the ground) can get a stray line; use hull outlines for such shots.
-* **Mirrored (negative-scale) meshes** can show inverted outlines; pre-flight warns but can't fix it safely.
 * **Viewport preview** is a rough rampShader stand-in, not the EEVEE look.
 * Tested on macOS only; Windows/Linux Blender paths are written but untested.
 
@@ -348,8 +348,8 @@ tested on my own skinned demo character.
 1. **Live link**: keep one Blender running as a socket server so scrubbing
    the timeline re-renders in under a second.
 2. **Line Art outlines** as a second outline style (creases, intersections).
-3. Per-face looks from Alembic face sets.
-4. Arnold light conversion (aiAreaLight, aiSkyDomeLight → world).
+
+Round by round, with test results: [docs/ITERATIONS.md](docs/ITERATIONS.md). What changed: [CHANGELOG.md](CHANGELOG.md).
 
 ## Repo map
 

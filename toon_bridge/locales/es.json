@@ -9,7 +9,7 @@
   "%d lights are not converted (e.g. Arnold lights).": "%d luces no se convierten (p. ej., luces de Arnold).",
   "%d lines, below %.2f": "%d líneas, por debajo de %.2f",
   "%d meshes": "%d mallas",
-  "%d meshes are mirrored; outlines may render inside out.": "%d mallas están reflejadas; los contornos pueden renderizarse del revés.",
+  "%d mirrored meshes: fine, they render like the others": "%d mallas reflejadas: correcto, se renderizan como las demás",
   "%d meshes have no look; they will use toon_auto.": "%d mallas no tienen estilo visual; usarán toon_auto.",
   "%d meshes send their colour map": "%d mallas envían su mapa de color",
   "%d meshes share a name; Blender would not know which look goes where.": "%d mallas comparten nombre; Blender no sabría qué estilo visual va en cada una.",
@@ -203,7 +203,7 @@
   "New": "Nuevo",
   "New scene with both assets at the same scale, under one light setup": "Escena nueva con ambos recursos a la misma escala y con una sola iluminación",
   "No camera chosen.": "No se eligió ninguna cámara.",
-  "No directional light: Blender will add a default sun.": "No hay luz direccional: Blender añadirá un sol por defecto.",
+  "No light that casts shadows: Blender will add a default sun.": "No hay ninguna luz que proyecte sombras: Blender añadirá un sol por defecto.",
   "No negative scale": "Sin escala negativa",
   "No visible meshes.": "No hay mallas visibles.",
   "Object": "Objeto",
@@ -225,7 +225,7 @@
   "Play demo": "Reproducir demo",
   "Play it here, or scrub it on the camera in the viewport.": "Reprodúcelo aquí o recórrelo en la cámara del visor.",
   "Playback": "Reproducción",
-  "Point/spot/area intensity is approximate; directional is exact.": "La intensidad de las luces puntuales, de foco y de área es aproximada; la direccional es exacta.",
+  "Point, spot and area lights match Maya at the subject; far from it they can differ.": "Las luces de punto, foco y área coinciden con Maya en el sujeto; lejos de él pueden variar.",
   "Pop-Art Comic": "Cómic pop art",
   "Pop-art car fabric (no rim)": "Tela de coche pop art (sin contraluz)",
   "Pop-art car leather (soft sheen)": "Cuero de coche pop art (brillo suave)",
@@ -369,5 +369,9 @@
   "the scene check found a problem (%s). Fix it in the panel's step 2, or use Swatch.": "la comprobación de la escena encontró un problema (%s). Corrígelo en el paso 2 del panel o usa Muestra.",
   "to": "a",
   "— none —": "— ninguno —",
-  "🌐 Pick the interface language at the top right": "🌐 Elige el idioma de la interfaz arriba a la derecha"
+  "🌐 Pick the interface language at the top right": "🌐 Elige el idioma de la interfaz arriba a la derecha",
+  "Texture steps": "Pasos de textura",
+  "Photo textures print in this many steps per colour channel. 0 keeps the photo.": "Las texturas fotográficas se imprimen con este número de pasos por canal de color. 0 conserva la foto.",
+  "The faces with this material. Its look applies on every mesh that mixes materials.": "Las caras con este material. Su look se aplica en todas las mallas que mezclan materiales.",
+  "— the object's look —": "— el look del objeto —"
 }
