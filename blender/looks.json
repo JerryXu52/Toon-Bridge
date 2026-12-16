@@ -758,5 +758,600 @@
       ],
       "mode": "add"
     }
+  },
+  "car_paint": {
+    "label": "Pop-art car paint (halftone shade, gloss glint)",
+    "base_color": "maya",
+    "bands": [
+      [
+        0,
+        [
+          0.6,
+          0.54,
+          0.9
+        ]
+      ],
+      [
+        0.4,
+        [
+          1.0,
+          1.0,
+          1.0
+        ]
+      ]
+    ],
+    "saturation": 1.1,
+    "halftone": {
+      "per_screen": 85.0,
+      "below": 0.6,
+      "max_dot": 0.55,
+      "angle": 45.0,
+      "color": null,
+      "darken": 0.45
+    },
+    "rim": {
+      "threshold": 0.9,
+      "color": [
+        0.06,
+        0.3,
+        0.45
+      ],
+      "mode": "add"
+    },
+    "specular": {
+      "roughness": 0.12,
+      "threshold": 0.8,
+      "color": [
+        0.12,
+        0.12,
+        0.12
+      ]
+    }
+  },
+  "car_plastic": {
+    "label": "Pop-art car plastic",
+    "base_color": "maya",
+    "bands": [
+      [
+        0.0,
+        [
+          0.55,
+          0.45,
+          0.85
+        ]
+      ],
+      [
+        0.4,
+        [
+          1.0,
+          1.0,
+          1.0
+        ]
+      ]
+    ],
+    "saturation": 1.2,
+    "halftone": {
+      "per_screen": 85.0,
+      "below": 0.6,
+      "max_dot": 0.55,
+      "angle": 45.0,
+      "color": null,
+      "darken": 0.45
+    },
+    "rim": {
+      "threshold": 0.82,
+      "color": [
+        0.06,
+        0.3,
+        0.45
+      ],
+      "mode": "add"
+    },
+    "specular": {
+      "roughness": 0.26,
+      "threshold": 0.7,
+      "color": [
+        0.06,
+        0.06,
+        0.06
+      ]
+    }
+  },
+  "car_rubber": {
+    "label": "Pop-art car rubber (matte)",
+    "base_color": "maya",
+    "bands": [
+      [
+        0.0,
+        [
+          0.55,
+          0.45,
+          0.85
+        ]
+      ],
+      [
+        0.4,
+        [
+          1.0,
+          1.0,
+          1.0
+        ]
+      ]
+    ],
+    "saturation": 1.2,
+    "halftone": {
+      "per_screen": 85.0,
+      "below": 0.6,
+      "max_dot": 0.55,
+      "angle": 45.0,
+      "color": null,
+      "darken": 0.45
+    },
+    "rim": {
+      "threshold": 0.84,
+      "color": [
+        0.05,
+        0.25,
+        0.38
+      ],
+      "mode": "add"
+    }
+  },
+  "car_fabric": {
+    "label": "Pop-art car fabric (no rim)",
+    "base_color": "maya",
+    "bands": [
+      [
+        0,
+        [
+          0.62,
+          0.54,
+          0.86
+        ]
+      ],
+      [
+        0.4,
+        [
+          1.0,
+          1.0,
+          1.0
+        ]
+      ]
+    ],
+    "saturation": 1.2,
+    "halftone": {
+      "per_screen": 85.0,
+      "below": 0.6,
+      "max_dot": 0.55,
+      "angle": 45.0,
+      "color": null,
+      "darken": 0.45
+    }
+  },
+  "car_leather": {
+    "label": "Pop-art car leather (soft sheen)",
+    "base_color": "maya",
+    "bands": [
+      [
+        0.0,
+        [
+          0.55,
+          0.45,
+          0.85
+        ]
+      ],
+      [
+        0.4,
+        [
+          1.0,
+          1.0,
+          1.0
+        ]
+      ]
+    ],
+    "saturation": 1.2,
+    "halftone": {
+      "per_screen": 85.0,
+      "below": 0.6,
+      "max_dot": 0.55,
+      "angle": 45.0,
+      "color": null,
+      "darken": 0.45
+    },
+    "rim": {
+      "threshold": 0.82,
+      "color": [
+        0.05,
+        0.25,
+        0.38
+      ],
+      "mode": "add"
+    },
+    "specular": {
+      "roughness": 0.34,
+      "threshold": 0.6,
+      "color": [
+        0.035,
+        0.035,
+        0.035
+      ]
+    }
+  },
+  "car_metal": {
+    "label": "Pop-art car metal (bands + glint)",
+    "base_color": "maya",
+    "bands": [
+      [
+        0.0,
+        [
+          0.36,
+          0.4,
+          0.62
+        ]
+      ],
+      [
+        0.3,
+        [
+          0.68,
+          0.72,
+          0.88
+        ]
+      ],
+      [
+        0.6,
+        [
+          1.0,
+          1.0,
+          1.04
+        ]
+      ]
+    ],
+    "saturation": 1.1,
+    "specular": {
+      "roughness": 0.22,
+      "threshold": 0.5,
+      "color": [
+        0.35,
+        0.35,
+        0.35
+      ]
+    },
+    "halftone": {
+      "per_screen": 90.0,
+      "below": 0.4,
+      "max_dot": 0.45,
+      "angle": 45.0,
+      "color": null,
+      "darken": 0.5
+    },
+    "rim": {
+      "threshold": 0.78,
+      "color": [
+        0.12,
+        0.45,
+        0.55
+      ],
+      "mode": "add"
+    }
+  },
+  "car_metal_paint": {
+    "label": "Pop-art painted metal",
+    "base_color": "maya",
+    "bands": [
+      [
+        0.0,
+        [
+          0.5,
+          0.48,
+          0.82
+        ]
+      ],
+      [
+        0.4,
+        [
+          1.0,
+          1.0,
+          1.0
+        ]
+      ]
+    ],
+    "saturation": 1.2,
+    "specular": {
+      "roughness": 0.18,
+      "threshold": 0.65,
+      "color": [
+        0.28,
+        0.28,
+        0.28
+      ]
+    },
+    "halftone": {
+      "per_screen": 85.0,
+      "below": 0.6,
+      "max_dot": 0.55,
+      "angle": 45.0,
+      "color": null,
+      "darken": 0.45
+    },
+    "rim": {
+      "threshold": 0.8,
+      "color": [
+        0.1,
+        0.45,
+        0.6
+      ],
+      "mode": "add"
+    }
+  },
+  "car_chrome": {
+    "label": "Pop-art chrome (hard bands + sharp glints)",
+    "base_color": "maya",
+    "bands": [
+      [
+        0.0,
+        [
+          0.36,
+          0.4,
+          0.62
+        ]
+      ],
+      [
+        0.3,
+        [
+          0.68,
+          0.72,
+          0.88
+        ]
+      ],
+      [
+        0.6,
+        [
+          1.0,
+          1.0,
+          1.04
+        ]
+      ]
+    ],
+    "saturation": 1.1,
+    "specular": {
+      "roughness": 0.12,
+      "threshold": 0.3,
+      "color": [
+        0.95,
+        0.97,
+        1.0
+      ]
+    },
+    "halftone": {
+      "per_screen": 90.0,
+      "below": 0.4,
+      "max_dot": 0.45,
+      "angle": 45.0,
+      "color": null,
+      "darken": 0.5
+    },
+    "rim": {
+      "threshold": 0.66,
+      "color": [
+        0.25,
+        0.85,
+        1.0
+      ],
+      "mode": "add"
+    }
+  },
+  "car_lamp": {
+    "label": "Pop-art lamp lens (bright, sharp glint)",
+    "base_color": "maya",
+    "bands": [
+      [
+        0,
+        [
+          0.66,
+          0.5,
+          0.78
+        ]
+      ],
+      [
+        0.3,
+        [
+          1.0,
+          1.0,
+          1.0
+        ]
+      ]
+    ],
+    "saturation": 1.2,
+    "specular": {
+      "roughness": 0.08,
+      "threshold": 0.6,
+      "color": [
+        0.45,
+        0.45,
+        0.45
+      ]
+    },
+    "halftone": {
+      "per_screen": 85.0,
+      "below": 0.6,
+      "max_dot": 0.55,
+      "angle": 45.0,
+      "color": null,
+      "darken": 0.45
+    },
+    "rim": {
+      "threshold": 0.82,
+      "color": [
+        0.1,
+        0.3,
+        0.4
+      ],
+      "mode": "add"
+    }
+  },
+  "car_glow": {
+    "label": "Pop-art glow (unlit)",
+    "base_color": "maya",
+    "bands": [
+      [
+        0,
+        [
+          1.0,
+          1.0,
+          1.0
+        ]
+      ]
+    ],
+    "saturation": 1.2,
+    "light_tint": 0.0,
+    "ink": false
+  },
+  "car_decal": {
+    "label": "Pop-art printed decal",
+    "base_color": "maya",
+    "bands": [
+      [
+        0.0,
+        [
+          0.55,
+          0.45,
+          0.85
+        ]
+      ],
+      [
+        0.4,
+        [
+          1.0,
+          1.0,
+          1.0
+        ]
+      ]
+    ],
+    "saturation": 1.2,
+    "halftone": {
+      "per_screen": 85.0,
+      "below": 0.6,
+      "max_dot": 0.55,
+      "angle": 45.0,
+      "color": null,
+      "darken": 0.45
+    },
+    "ink": false
+  },
+  "pop_backdrop": {
+    "label": "Pop-art ground (background colour, shadows only)",
+    "base_color": "maya",
+    "bands": [
+      [
+        0,
+        [
+          0.72,
+          0.62,
+          0.86
+        ]
+      ],
+      [
+        0.3,
+        [
+          1.0,
+          1.0,
+          1.0
+        ]
+      ]
+    ],
+    "saturation": 1.0,
+    "halftone": {
+      "per_screen": 85.0,
+      "below": 0.6,
+      "max_dot": 0.55,
+      "angle": 45.0,
+      "color": null,
+      "darken": 0.45
+    },
+    "light_tint": 0.0,
+    "ink": false,
+    "backdrop": true
+  },
+  "car_glass": {
+    "label": "Pop-art tinted glass (see-through)",
+    "base_color": "maya",
+    "bands": [
+      [
+        0,
+        [
+          0.66,
+          0.66,
+          0.9
+        ]
+      ],
+      [
+        0.35,
+        [
+          1.0,
+          1.0,
+          1.0
+        ]
+      ]
+    ],
+    "saturation": 1.2,
+    "halftone": {
+      "per_screen": 85.0,
+      "below": 0.6,
+      "max_dot": 0.55,
+      "angle": 45.0,
+      "color": null,
+      "darken": 0.45
+    },
+    "shadow": false,
+    "glass": {
+      "opacity": 0.72,
+      "band_height": 0.62,
+      "band_color": [
+        0.05,
+        0.16,
+        0.17
+      ]
+    }
+  },
+  "car_lens": {
+    "label": "Pop-art clear lens (see-through)",
+    "base_color": "maya",
+    "bands": [
+      [
+        0,
+        [
+          0.66,
+          0.66,
+          0.9
+        ]
+      ],
+      [
+        0.35,
+        [
+          1.0,
+          1.0,
+          1.0
+        ]
+      ]
+    ],
+    "saturation": 1.2,
+    "halftone": {
+      "per_screen": 85.0,
+      "below": 0.6,
+      "max_dot": 0.55,
+      "angle": 45.0,
+      "color": null,
+      "darken": 0.45
+    },
+    "shadow": false,
+    "glass": {
+      "opacity": 0.25,
+      "band_height": 0.5,
+      "band_color": [
+        0.5,
+        0.5,
+        0.5
+      ]
+    }
   }
 }
