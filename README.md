@@ -1,13 +1,24 @@
-# Toon Bridge: render Maya shots with a Blender EEVEE pop-art comic look
+# Toon Bridge
 
-**Jianrui (Jerry) Xu · SVA MFA Computer Arts · Research Project · Nov 2026**
+**English** · [简体中文](README.zh-CN.md)
 
-Toon Bridge is a Maya panel. You tag objects with stylized looks built in Blender's
-node editor, press **Render**, and a background copy of Blender renders the shot
-with EEVEE. The frames come back into Maya. The main look is a **pop-art comic
-style** (inspired by the comic-book look of films like *Spider-Man: Into the
-Spider-Verse*): halftone dots, hatching, ink lines, off-register print colours
-and animation on twos. Plain cel looks are included too.
+**Render your Maya shots as pop-art comics, cel animation or manga, with Blender doing the
+rendering in the background.** You stay in Maya the whole time: pick a style, press
+**Render**, and the finished frames come back into the panel.
+
+- **One panel, three steps**: choose a style, check the scene, render.
+- **Four styles**: Pop-Art Comic (halftone dots, hatching, ink lines, off-register print,
+  animation on twos), Cel 2D, Manga Ink and Flat 2D.
+- **Control**: style strength for the scene or per object, live light sync, and a node-based Look Editor.
+- **Interface in English, 简体中文 and Español.**
+
+**You need** Autodesk Maya (tested with 2026) and [Blender](https://www.blender.org/download/) 4.2
+or newer (tested with 5.3). Tested on macOS; Windows and Linux are untested.
+
+**Get it:** download the [latest release](https://github.com/JerryXu52/Toon-Bridge/releases/latest),
+unzip it somewhere permanent, and drag `drag_into_maya.py` into a Maya viewport.
+
+Made by **Jianrui (Jerry) Xu**, SVA MFA Computer Arts. Free to use under the [MIT License](LICENSE).
 
 ![Demo shot rendered through the bridge](docs/images/demo_pop.gif)
 
@@ -19,7 +30,6 @@ EEVEE through Toon Bridge in the pop-art comic look.*
 | [**Demo video**](docs/video/toon_bridge_demo.mp4) (43 s) | Maya render vs Toon Bridge side by side, print effects on/off, look library, camera match |
 | [**Presentation demo script**](docs/PRESENTATION_DEMO.md) | the rooftop scene staged for a live demo, step by step |
 | [**Stress-test video**](docs/video/stress_test.mp4) (35 s) | scanned humans, a robot rig and a town environment from Maya's example scenes, all through the bridge |
-| **Screen recording in Maya** | SCREEN_RECORDING_LINK |
 
 ---
 
@@ -29,7 +39,9 @@ EEVEE through Toon Bridge in the pop-art comic look.*
 
 **Install once (a Maya plug-in)**
 1. Install **Blender 4.2+** (tested with 5.3). On a Mac it is found automatically in `/Applications`.
-2. Clone this repo and **drag `drag_into_maya.py` into a Maya viewport**. That registers the
+2. Download the [latest release](https://github.com/JerryXu52/Toon-Bridge/releases/latest) and unzip it
+   (or clone this repo). Keep the folder where it is afterwards: Maya runs the tool from there.
+3. **Drag `drag_into_maya.py` into a Maya viewport**. That registers the
    plug-in (`plug-ins/toonBridge.py`) as a Maya module, ticks *Auto load* in the Plug-in Manager,
    and adds a **Toon Bridge** menu to Maya's menu bar. Nothing to do on later starts.
 
@@ -137,7 +149,12 @@ Anything missing stays in English. To add a language, add a file there and one l
 `LANGUAGES` in `toon_bridge/i18n.py`. `python3 tests/test_i18n.py --missing` lists what still needs
 translating.
 
-## What I set out to do
+## How this project came about
+
+Toon Bridge began as a research project at SVA. The rest of this page covers how it was
+designed, how it works, how it was tested and what it can't do yet.
+
+### What I set out to do
 
 My proposal ([docs/PROPOSAL.md](docs/PROPOSAL.md)) had two ideas: a
 **Maya–Blender Toon Bridge** and a **Maya Scene Pre-flight** checker. I asked
@@ -183,13 +200,12 @@ Looks: `pop_comic` (keeps the Maya colour), `pop_skin`, `pop_ground`. Panel opti
 
 ## What I made
 
-* **Maya panel** (`toon_bridge/ui.py`), dockable, in five steps:
-  1. **Looks**: list with painted swatches; Assign / Select / Clear; viewport toon preview toggle
-  2. **Shot**: camera, frame range, outlines on/off and width, transparent background, preview/final quality, Blender path
-  3. **Pre-flight**: traffic-light checks; double-click selects the problem nodes; **Fix** button where a fix is safe
-  4. **Render**: Current Frame / Shot / Stop; progress bar; Maya stays usable while Blender renders
-  5. **Result**: frames appear as they render; flipbook playback; Show in Render View; Open Folder; **Open .blend in Blender**
-* **12 looks** (`blender/looks.json`): **Pop comic, Pop skin, Pop ground** (halftone),
+* **Maya panel** (`toon_bridge/ui.py`), dockable, in three steps plus the result:
+  1. **Choose a style**: style cards, style strength, and a list of objects with their looks
+  2. **Check the scene**: traffic-light checks, with a **Fix** button where a fix is safe
+  3. **Render**: this frame, playback or custom range; Maya stays usable while Blender renders
+  4. **Result**: frames appear as they render; playback, Show in viewport, Render View, Export MP4, **Open in Blender**
+* **31 looks** (`blender/looks.json`): 5 for characters, 14 for vehicles and these 12 general ones: **Pop comic, Pop skin, Pop ground** (halftone),
   Cel 2D (anime two-tone with cool shadow), Ground 2D, Toon (keep Maya colour), Anime skin, Comic cel, Cel metal
   (bands + specular + rim), Painted ground, Flat 2D, Manga.
 * **Two line styles**: *2D ink lines* (Freestyle; constant width on screen,
@@ -243,7 +259,7 @@ the shot; `toon_bridge.launcher.build_command(shot_json)` gives the Blender comm
 | `mayapy tests/scene_setup_smoke.py` | 19/19: match an earlier render, character + vehicle scene (scale, ground, one light setup), strength per scene and per group, normal light level, line choice and strength survive refresh, save and reopen |
 | `python3 tests/test_styles.py` | looks guessed from names use whole words: `Door_Rear` is not an ear, `Headlight` not a head |
 | Live test in Maya 2026 on a 510-mesh car, through the real panel (2026-12-16, [image](docs/images/vehicle_test.jpg)) | strength 40% and 100%, key light halved with live sync, and *Match an earlier render* all render, about 10–15 s per 1920×1080 frame. Render View shows the file's exact pixel values (background 192, 114, 206); before the fix it showed 208, 153, 199 |
-| `python3 tests/test_i18n.py` | all 312 interface strings translated into Chinese and Spanish, with the same `%d`/`%s` placeholders in the same order |
+| `python3 tests/test_i18n.py` | all 370 interface strings translated into Chinese and Spanish, with the same `%d`/`%s` placeholders in the same order |
 | `mayapy tests/i18n_smoke.py --shots docs/images` | 31/31: panel and Look Editor built in each language with no English left on buttons; a rebuilt panel keeps the frame range, quality and advanced settings; the Look Editor keeps unsaved edits |
 | `mayapy demo/make_video.py` | renders the shot 3 ways (Maya Software, hull, ink) and builds the demo video |
 
@@ -332,10 +348,8 @@ tested on my own skinned demo character.
 1. **Live link**: keep one Blender running as a socket server so scrubbing
    the timeline re-renders in under a second.
 2. **Line Art outlines** as a second outline style (creases, intersections).
-3. Per-face looks from Alembic face sets; texture support (send the file
-   path, posterize the texture colour).
+3. Per-face looks from Alembic face sets.
 4. Arnold light conversion (aiAreaLight, aiSkyDomeLight → world).
-5. A look editor in the Maya panel (band positions/colours) that writes `looks.json`.
 
 ## Repo map
 
@@ -343,7 +357,7 @@ tested on my own skinned demo character.
 plug-ins/      toonBridge.py: the Maya plug-in (menu, toonBridge command)
 toon_bridge/   Maya package: ui.py (panel), look_editor.py (Look Editor), graph_editor.py (full node
                editor), graph_model.py, node_catalog.json, lookdefs.py (the look template), menu.py,
-               styles.py, looks.py, preflight.py,
+               styles.py, looks.py, preflight.py, scene_setup.py,
                exporter.py, launcher.py, convert.py, icons/,
                i18n.py + locales/ (interface text in 简体中文 and Español)
 blender/       render.py, toon_materials.py, build_library.py, looks.json, look_library.blend,
@@ -352,7 +366,12 @@ blender/       render.py, toon_materials.py, build_library.py, looks.json, look_
 demo/          make_demo_scene.py, toon_demo.ma, make_video.py,
                make_presentation_scene.py, presentation.ma, prerender_presentation.py, textures/
 tests/         test_convert.py, light_match_blender.py, camera_match.py, run_end_to_end.py, ui_smoke.py, stress_scenes.py,
-               test_i18n.py, i18n_smoke.py
+               test_i18n.py, i18n_smoke.py, scene_setup_smoke.py, test_styles.py
 docs/          HOW_IT_WORKS.md, PROPOSAL.md (original), images/, video/
 drag_into_maya.py   installer
 ```
+
+## License
+
+[MIT](LICENSE) © 2026 Jianrui (Jerry) Xu. The license covers the code, looks and demo scenes in this
+repo. The stress-test pictures and video show example content that ships with Maya, which belongs to its owners.
