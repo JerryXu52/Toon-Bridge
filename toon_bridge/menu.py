@@ -56,7 +56,24 @@ def open_demo(filename):
         if answer != go:
             return
     cmds.file(path, open=True, force=True)
+    find_demo_textures()
     open_panel()
+
+
+def find_demo_textures():
+    """The demo scene stores full paths from the computer it was made on: where a file is
+    missing, use this copy's demo/textures, and empty image planes whose frame is gone."""
+    changed = cmds.file(query=True, modified=True)
+    for node in cmds.ls(type="file") or []:
+        old = cmds.getAttr(node + ".fileTextureName") or ""
+        new = os.path.join(REPO, "demo", "textures", os.path.basename(old.replace("\\", "/")))
+        if old and not os.path.isfile(old) and os.path.isfile(new):
+            cmds.setAttr(node + ".fileTextureName", new.replace("\\", "/"), type="string")
+    for node in cmds.ls(type="imagePlane") or []:
+        name = cmds.getAttr(node + ".imageName")
+        if name and not os.path.isfile(name):
+            cmds.setAttr(node + ".imageName", "", type="string")
+    cmds.file(modified=changed)
 
 
 def play_demo():
