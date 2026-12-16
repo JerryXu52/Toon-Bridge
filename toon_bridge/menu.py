@@ -14,7 +14,7 @@ DEMOS = [  # labels go through tr() when the menu is built
     ("Rooftop jump (presentation scene)", "presentation.ma"),
     ("Bean park (simple demo)", "toon_demo.ma"),
 ]
-README = "https://github.com/JerryXu52/Maya-Pipeline-Research-Project#readme"
+README = "https://github.com/JerryXu52/Toon-Bridge#readme"
 
 
 def open_panel():
