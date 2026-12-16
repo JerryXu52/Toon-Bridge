@@ -82,6 +82,38 @@ def clear(nodes=None):
     return targets
 
 
+OBJECT_STRENGTH_ATTR = "toonObjectStrength"
+
+
+def set_strength(value, nodes=None):
+    """Style strength (0..1) of the selected or given objects. On a group it covers everything inside
+    that has no value of its own. It multiplies the scene's strength. value=None clears it."""
+    done = []
+    for t in cmds.ls(nodes or cmds.ls(selection=True, long=True), type="transform", long=True) or []:
+        plug = t + "." + OBJECT_STRENGTH_ATTR
+        has = cmds.attributeQuery(OBJECT_STRENGTH_ATTR, node=t, exists=True)
+        if value is None:
+            if has:
+                cmds.deleteAttr(plug)
+        else:
+            if not has:
+                cmds.addAttr(t, longName=OBJECT_STRENGTH_ATTR, attributeType="double", minValue=0.0,
+                             maxValue=1.0, defaultValue=1.0)
+            cmds.setAttr(plug, max(0.0, min(1.0, value)))
+        done.append(t)
+    return done
+
+
+def get_strength(transform):
+    """The object's own strength, or the nearest group's above it, else 1."""
+    parts = transform.split("|")
+    for i in range(len(parts), 1, -1):
+        node = "|".join(parts[:i])
+        if cmds.attributeQuery(OBJECT_STRENGTH_ATTR, node=node, exists=True):
+            return cmds.getAttr(node + "." + OBJECT_STRENGTH_ATTR)
+    return 1.0
+
+
 WELD_ATTR = "toonWeldGroup"        # objects sharing a group are joined in Blender, seams welded
 
 

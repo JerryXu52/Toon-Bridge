@@ -17,6 +17,7 @@ import sys
 import time
 
 import maya.cmds as cmds
+import maya.mel as mel
 from maya.app.general.mayaMixin import MayaQWidgetDockableMixin
 
 try:
@@ -24,7 +25,7 @@ try:
 except ImportError:
     from PySide2 import QtCore, QtGui, QtWidgets
 
-from . import exporter, i18n, launcher, looks as looks_mod, preflight, styles
+from . import exporter, i18n, launcher, looks as looks_mod, preflight, scene_setup, styles
 from .i18n import tr
 
 WINDOW = "toonBridgePanel"
@@ -84,6 +85,12 @@ class _NoWheelMixin(object):
             super().wheelEvent(event)
         else:
             event.ignore()
+
+
+class Slider(_NoWheelMixin, QtWidgets.QSlider):
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k)
+        self._no_wheel_init()
 
 
 class Combo(_NoWheelMixin, QtWidgets.QComboBox):
@@ -336,6 +343,7 @@ class ToonBridgePanel(MayaQWidgetDockableMixin, QtWidgets.QWidget):
         self._jobs = []
         self._log_lines = []
         self._building_table = False
+        self._loading = False                 # True while the panel fills its widgets from the scene
 
         outer = QtWidgets.QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -402,7 +410,7 @@ class ToonBridgePanel(MayaQWidgetDockableMixin, QtWidgets.QWidget):
                 "filter": self.obj_filter.text(), "log": list(self._log_lines),
                 "last_shot_dir": getattr(self, "last_shot_dir", None)}
 
-    def restore_ui_state(self, st):
+    def _fill_ui_state(self, st):
         self.range_group.button(st["range"]).setChecked(True)
         self.start_spin.setValue(st["start"])
         self.end_spin.setValue(st["end"])
@@ -464,9 +472,33 @@ class ToonBridgePanel(MayaQWidgetDockableMixin, QtWidgets.QWidget):
             self.style_buttons[key] = b
             grid.addWidget(b, i // 2, i % 2)
         card.body.addLayout(grid)
+        srow = QtWidgets.QHBoxLayout()
+        self.match_btn = QtWidgets.QPushButton(tr("Match an earlier render…"))
+        self.match_btn.setToolTip(tr("Copy the lights, background, image size and line settings of any earlier render"))
+        self.match_btn.clicked.connect(lambda: self.match_render())
+        self.combine_btn = QtWidgets.QPushButton(tr("Character + vehicle…"))
+        self.combine_btn.setToolTip(tr("New scene with both assets at the same scale, under one light setup"))
+        self.combine_btn.clicked.connect(lambda: CombineDialog(self).exec())
+        srow.addWidget(self.match_btn)
+        srow.addWidget(self.combine_btn)
+        card.body.addLayout(srow)
         self.style_blurb = QtWidgets.QLabel("")
         self.style_blurb.setProperty("muted", True)
         card.body.addWidget(self.style_blurb)
+        strow = QtWidgets.QHBoxLayout()
+        strow.addWidget(QtWidgets.QLabel(tr("Style strength")))
+        self.strength = Slider(QtCore.Qt.Horizontal)
+        self.strength.setRange(0, 100)
+        self.strength.setPageStep(10)
+        self.strength.setValue(100)
+        self.strength.setToolTip(tr("100% is the full style. Lower fades the dots, hatching, rim light, colour offset\n"
+                                    "and shadow tint together, and thins the lines. 0% is plain two-tone cel."))
+        self.strength_lbl = QtWidgets.QLabel("100%")
+        self.strength_lbl.setMinimumWidth(38)
+        self.strength.valueChanged.connect(self._strength_changed)
+        strow.addWidget(self.strength, 1)
+        strow.addWidget(self.strength_lbl)
+        card.body.addLayout(strow)
 
         row = QtWidgets.QHBoxLayout()
         self.apply_btn = QtWidgets.QPushButton(tr("Apply style to all objects"))
@@ -486,13 +518,16 @@ class ToonBridgePanel(MayaQWidgetDockableMixin, QtWidgets.QWidget):
         self.obj_filter.textChanged.connect(self._filter_table)
         card.body.addWidget(self.obj_filter)
         self.obj_table = QtWidgets.QTreeWidget()
-        self.obj_table.setHeaderLabels([tr("Object"), tr("Look")])
+        self.obj_table.setHeaderLabels([tr("Object"), tr("Look"), tr("Strength")])
         self.obj_table.setRootIsDecorated(False)
         self.obj_table.setAlternatingRowColors(True)
         self.obj_table.setSelectionMode(QtWidgets.QAbstractItemView.ExtendedSelection)
         self.obj_table.setColumnWidth(0, 150)
         self.obj_table.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
-        self.obj_table.header().setStretchLastSection(True)
+        head = self.obj_table.header()
+        head.setStretchLastSection(False)
+        head.setSectionResizeMode(1, QtWidgets.QHeaderView.Stretch)
+        head.setSectionResizeMode(2, QtWidgets.QHeaderView.ResizeToContents)
         self.obj_table.setMinimumHeight(180)
         self.obj_table.itemSelectionChanged.connect(self._table_to_maya_selection)
         self.obj_table.itemDoubleClicked.connect(
@@ -508,6 +543,27 @@ class ToonBridgePanel(MayaQWidgetDockableMixin, QtWidgets.QWidget):
         b.clicked.connect(self.assign_to_selection)
         row2.addWidget(b)
         card.body.addLayout(row2)
+        row3 = QtWidgets.QHBoxLayout()
+        lbl = QtWidgets.QLabel(tr("Its style strength"))
+        self.sel_strength = SpinBox()
+        self.sel_strength.setRange(0, 100)
+        self.sel_strength.setSingleStep(10)
+        self.sel_strength.setValue(100)
+        self.sel_strength.setSuffix(" %")
+        tip = tr("Only for the selected objects, multiplied by the scene's style strength above.\n"
+                 "Select a group to set a whole character or vehicle at once.")
+        lbl.setToolTip(tip)
+        self.sel_strength.setToolTip(tip)
+        sb = QtWidgets.QPushButton(tr("Set"))
+        sb.clicked.connect(lambda: self.strength_to_selection(self.sel_strength.value() / 100.0))
+        cb = QtWidgets.QPushButton(tr("Clear"))
+        cb.setToolTip(tr("Follow the group above, or the scene"))
+        cb.clicked.connect(lambda: self.strength_to_selection(None))
+        row3.addWidget(lbl)
+        row3.addWidget(self.sel_strength, 1)
+        row3.addWidget(sb)
+        row3.addWidget(cb)
+        card.body.addLayout(row3)
         self.preview_chk = QtWidgets.QCheckBox(tr("Preview looks in the viewport (rough)"))
         self.preview_chk.toggled.connect(self.toggle_preview)
         card.body.addWidget(self.preview_chk)
@@ -538,7 +594,32 @@ class ToonBridgePanel(MayaQWidgetDockableMixin, QtWidgets.QWidget):
             cmds.addAttr("defaultRenderGlobals", longName="toonStyle", dataType="string")
         cmds.setAttr(STYLE_ATTR, key, type="string")
 
+    def _save_lines(self, *_args):
+        """Line and print choices made in the panel are kept in the scene."""
+        if self._loading:
+            return
+        kept = scene_setup.scene_settings()
+        kept.update({k: v for k, v in self.settings().items() if k != "style_strength"})
+        scene_setup.save_settings(kept)
+
+    def _quietly(self, fill, *args):
+        """Run a method that fills widgets, without taking that for a choice by the user."""
+        was, self._loading = self._loading, True
+        try:
+            fill(*args)
+        finally:
+            self._loading = was
+
     def _show_style(self, key):
+        self._quietly(self._fill_style, key)
+
+    def _show_recipe(self):
+        self._quietly(self._fill_recipe)
+
+    def restore_ui_state(self, st):
+        self._quietly(self._fill_ui_state, st)
+
+    def _fill_style(self, key):
         st = styles.STYLES[key]
         self.style_buttons[key].setChecked(True)
         self.style_blurb.setText(tr(st["blurb"]))
@@ -547,10 +628,63 @@ class ToonBridgePanel(MayaQWidgetDockableMixin, QtWidgets.QWidget):
         self.misreg_spin.setValue(s.get("misregister_px", 0))
         self.twos_chk.setChecked(s.get("on_twos", False))
 
+    def _strength_changed(self, value):
+        self.strength_lbl.setText("%d%%" % value)
+        exporter.set_scene_strength(value / 100.0)
+
+    def _show_strength(self):
+        value = int(round(exporter.scene_strength() * 100))
+        self.strength.blockSignals(True)                 # reading the scene must not mark it changed
+        self.strength.setValue(value)
+        self.strength.blockSignals(False)
+        self.strength_lbl.setText("%d%%" % value)
+
+    def _fill_recipe(self):
+        """Line and print settings copied from an earlier render win over the style's own."""
+        s = scene_setup.scene_settings()
+        if not s:
+            return
+        self.line_combo.setCurrentIndex(max(0, self.line_combo.findData(s.get("line_mode", "ink"))))
+        self.outline_spin.setValue(s.get("outline_scale", 1.0) if s.get("outlines", True) else 0.0)
+        self.misreg_spin.setValue(s.get("misregister_px", 0))
+        self.twos_chk.setChecked(s.get("on_twos", False))
+        self.transp_chk.setChecked(s.get("transparent", False))
+
+    def match_render(self, shot_json=None):
+        """Make this scene render like an earlier one. Looks on objects are not changed."""
+        if shot_json is None:
+            shot_json, _ = QtWidgets.QFileDialog.getOpenFileName(
+                self, tr("Choose the shot.json of an earlier render"), self.out_edit.text(), "shot.json (*.json)")
+            if not shot_json:
+                return False
+        try:
+            recipe = scene_setup.read_recipe(shot_json)
+            cmds.undoInfo(openChunk=True, chunkName="toonMatchRender")
+            try:
+                hidden, stuck = scene_setup.apply_recipe(recipe)
+            finally:
+                cmds.undoInfo(closeChunk=True)
+        except (OSError, ValueError, KeyError, RuntimeError) as exc:
+            self.status(tr("Could not read that render: %s") % exc)
+            return False
+        self._recipe_applied(scene_setup.style_of(recipe))
+        self.status(tr("Matched %s. %d of this scene's lights are hidden.") % (
+            os.path.basename(os.path.dirname(os.path.dirname(shot_json))), len(hidden)))
+        if stuck:
+            cmds.warning(tr("These lights are locked and still on: %s") % ", ".join(stuck))
+        return True
+
+    def _recipe_applied(self, style):
+        if style:
+            self.style_key = style
+            self._save_scene_style(style)
+        self.refresh()
+
     def choose_style(self, key, apply=True):
         """Select a style: its render settings, its background, and looks for objects without one."""
         self.style_key = key
         self._show_style(key)
+        scene_setup.save_settings(None)
         exporter.set_scene_background(styles.STYLES[key]["background"])
         self._save_scene_style(key)
         self._show_background()
@@ -580,7 +714,7 @@ class ToonBridgePanel(MayaQWidgetDockableMixin, QtWidgets.QWidget):
         self._building_table = True
         self.obj_table.clear()
         for t in looks_mod.mesh_transforms():
-            it = QtWidgets.QTreeWidgetItem([exporter.short_name(t), ""])
+            it = QtWidgets.QTreeWidgetItem([exporter.short_name(t), "", "%d%%" % round(looks_mod.get_strength(t) * 100)])
             it.setData(0, QtCore.Qt.UserRole, t)
             it.setToolTip(0, t)
             self.obj_table.addTopLevelItem(it)
@@ -630,6 +764,17 @@ class ToonBridgePanel(MayaQWidgetDockableMixin, QtWidgets.QWidget):
         self.status(tr("Gave %d selected object(s) the look %s.") % (len(done), look))
         self.refresh_table()
         self.run_check()
+        return done
+
+    def strength_to_selection(self, value):
+        """Style strength of the Maya selection (objects or groups); None clears it."""
+        done = looks_mod.set_strength(value)
+        if not done:
+            self.status(tr("Select some objects or a group in Maya first."))
+            return []
+        self.status(tr("Cleared the strength of %d object(s) or group(s).") % len(done) if value is None else
+                    tr("Style strength %d%% on %d object(s) or group(s).") % (round(value * 100), len(done)))
+        self.refresh_table()
         return done
 
     def open_look_editor(self, look=None):
@@ -784,7 +929,18 @@ class ToonBridgePanel(MayaQWidgetDockableMixin, QtWidgets.QWidget):
                                     "cone, visibility, position...), the current frame re-renders in Blender with\n"
                                     "the new light. Only the light data is re-exported, so it is quick."))
         self.live_chk.toggled.connect(self._live_toggled)
-        form.addRow("", self.live_chk)
+        lrow = QtWidgets.QHBoxLayout()
+        lrow.setContentsMargins(0, 0, 0, 0)
+        lrow.addWidget(self.live_chk)
+        lrow.addStretch(1)
+        self.light_ref_btn = QtWidgets.QPushButton(tr("Set as normal light"))
+        self.light_ref_btn.setToolTip(tr("Looks print their own colours at the light intensity you have now.\n"
+                                         "From here, stronger lights brighten the render and weaker ones darken it."))
+        self.light_ref_btn.clicked.connect(self.set_normal_light)
+        lrow.addWidget(self.light_ref_btn)
+        lw = QtWidgets.QWidget()
+        lw.setLayout(lrow)
+        form.addRow("", lw)
         card.body.addLayout(form)
         self._live_timer = QtCore.QTimer(self)
         self._live_timer.setInterval(400)
@@ -846,6 +1002,11 @@ class ToonBridgePanel(MayaQWidgetDockableMixin, QtWidgets.QWidget):
         af.addRow(tr("Background"), self.bg_btn)
         self.transp_chk = QtWidgets.QCheckBox(tr("Transparent background"))
         af.addRow("", self.transp_chk)
+        self.line_combo.currentIndexChanged.connect(self._save_lines)
+        self.outline_spin.valueChanged.connect(self._save_lines)
+        self.misreg_spin.valueChanged.connect(self._save_lines)
+        self.twos_chk.toggled.connect(self._save_lines)
+        self.transp_chk.toggled.connect(self._save_lines)
         self.sel_only_chk = QtWidgets.QCheckBox(tr("Only selected objects"))
         self.sel_only_chk.setToolTip(tr("Send just the Maya selection, e.g. to leave out rig control shapes"))
         af.addRow("", self.sel_only_chk)
@@ -882,7 +1043,11 @@ class ToonBridgePanel(MayaQWidgetDockableMixin, QtWidgets.QWidget):
         return self.start_spin.value(), self.end_spin.value()
 
     def settings(self):
+        recipe = scene_setup.scene_settings()
+        kept = {k: recipe[k] for k in ("line_px", "line_color", "reference_height") if k in recipe}
         return {
+            **kept,
+            "style_strength": self.strength.value() / 100.0,
             "outlines": self.outline_spin.value() > 0,
             "outline_scale": max(self.outline_spin.value(), 0.01),
             "line_mode": self.line_combo.currentData(),
@@ -979,8 +1144,13 @@ class ToonBridgePanel(MayaQWidgetDockableMixin, QtWidgets.QWidget):
         return True
 
     # ------------------------------------------------------------------ live light sync
+    def set_normal_light(self):
+        exporter.set_light_ref()
+        self.status(tr("The lights as they are now print colours unchanged."))
+
     def _live_toggled(self, on):
         if on:
+            exporter.light_ref()                         # so the first change already has a level to compare with
             self._live_sig = exporter.light_signature()
             self._live_dirty = 0.0
             self._live_timer.start()
@@ -1152,7 +1322,15 @@ class ToonBridgePanel(MayaQWidgetDockableMixin, QtWidgets.QWidget):
         if path and not cmds.about(batch=True):
             if not cmds.window("renderViewWindow", exists=True):
                 cmds.RenderViewWindow()
+            # The frame is finished sRGB. With colour management on, Render View takes it for raw
+            # scene-linear data and applies the film view transform again: brighter and washed out.
+            cmds.renderWindowEditor("renderView", edit=True, cmEnabled=False, exposure=0.0, gamma=1.0)
             cmds.renderWindowEditor("renderView", edit=True, loadImage=path)
+            self._watch_render_view()
+
+    def _watch_render_view(self):
+        """Colour management comes back on in Render View when it closes, for Maya's own renders."""
+        cmds.scriptJob(uiDeleted=["renderViewWindow", restore_render_view], runOnce=True)
 
     def export_mp4(self, out_path=None):
         if not out_path:
@@ -1209,6 +1387,8 @@ class ToonBridgePanel(MayaQWidgetDockableMixin, QtWidgets.QWidget):
         self.out_edit.setText(exporter.default_shot_dir())
         self.style_key = self._scene_style()
         self._show_style(self.style_key)
+        self._show_recipe()
+        self._show_strength()
         self._show_background()
         self.refresh_table()
         self._update_range_label()
@@ -1242,6 +1422,93 @@ class ToonBridgePanel(MayaQWidgetDockableMixin, QtWidgets.QWidget):
     def dockCloseEventTriggered(self):
         kill_jobs(self._jobs)
         self._jobs = []
+
+
+def restore_render_view():
+    if cmds.renderWindowEditor("renderView", exists=True):
+        cmds.renderWindowEditor("renderView", edit=True, cmEnabled=True)
+
+
+class CombineDialog(QtWidgets.QDialog):
+    """Pick a character file and a vehicle file; get one scene at one scale with one light rig."""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setWindowTitle(tr("Character + vehicle scene"))
+        self.setMinimumWidth(560)
+        form = QtWidgets.QFormLayout(self)
+        self.character, self.vehicle, self.recipe = (QtWidgets.QLineEdit() for _ in range(3))
+        self.character_m, self.vehicle_m = DoubleSpinBox(), DoubleSpinBox()
+        for spin, value in ((self.character_m, 1.8), (self.vehicle_m, 4.46)):
+            spin.setRange(0.1, 100.0)
+            spin.setSuffix(" m")
+            spin.setValue(value)
+        maya_files = "Maya (*.ma *.mb)"
+        form.addRow(tr("Character file"), self._pick_row(self.character, maya_files))
+        form.addRow(tr("Character height"), self.character_m)
+        form.addRow(tr("Vehicle file"), self._pick_row(self.vehicle, maya_files))
+        form.addRow(tr("Vehicle length"), self.vehicle_m)
+        form.addRow(tr("Render to match"), self._pick_row(self.recipe, "shot.json (*.json)"))
+        self.character.textChanged.connect(self._suggest_recipe)
+        note = QtWidgets.QLabel(tr("Both files are referenced, so later edits to them show up here. "
+                                   "Save them first: only what is on disk is used."))
+        note.setWordWrap(True)
+        note.setProperty("muted", True)
+        form.addRow(note)
+        row = QtWidgets.QHBoxLayout()
+        row.addStretch(1)
+        cancel = QtWidgets.QPushButton(tr("Cancel"))
+        cancel.clicked.connect(self.reject)
+        self.go = QtWidgets.QPushButton(tr("Build scene"))
+        self.go.setObjectName("primary")
+        self.go.clicked.connect(self.build)
+        row.addWidget(cancel)
+        row.addWidget(self.go)
+        form.addRow(row)
+
+    def _pick_row(self, edit, pattern):
+        w = QtWidgets.QWidget()
+        lay = QtWidgets.QHBoxLayout(w)
+        lay.setContentsMargins(0, 0, 0, 0)
+        b = QtWidgets.QPushButton("…")
+        b.setFixedWidth(30)
+
+        def pick():
+            p, _ = QtWidgets.QFileDialog.getOpenFileName(self, tr("Choose a file"), edit.text(), pattern)
+            if p:
+                edit.setText(p)
+        b.clicked.connect(pick)
+        lay.addWidget(edit, 1)
+        lay.addWidget(b)
+        return w
+
+    def _suggest_recipe(self, path):
+        """The character's own last render is the one the scene should look like."""
+        self.recipe.setText(scene_setup.last_render_of(path) or "")
+
+    def build(self, *_args, ask=True):
+        panel = self.parent()
+        files = [self.character.text(), self.vehicle.text()] + ([self.recipe.text()] if self.recipe.text() else [])
+        missing = [f for f in files if not os.path.isfile(f)]
+        if missing:
+            panel.status(tr("File not found: %s") % (missing[0] or "?"))
+            QtWidgets.QMessageBox.warning(self, "Toon Bridge", tr("File not found: %s") % (missing[0] or "?")) if ask else None
+            return False
+        if ask and not mel.eval('saveChanges("file -f -new")'):
+            return False                                   # the user cancelled Maya's save prompt
+        cmds.file(new=True, force=True)
+        recipe = scene_setup.read_recipe(self.recipe.text()) if self.recipe.text() else None
+        try:
+            info = scene_setup.combine(self.character.text(), self.vehicle.text(), self.character_m.value(),
+                                       self.vehicle_m.value(), recipe)
+        except RuntimeError as exc:
+            panel.status(tr("Could not build the scene: %s") % exc)
+            return False
+        panel._recipe_applied(scene_setup.style_of(recipe) if recipe else None)
+        panel.status(tr("Scene built: vehicle scaled %.3f to match the character. Save it, pick a camera, render.")
+                     % info["scale"])
+        self.accept()
+        return True
 
 
 def kill_jobs(jobs):

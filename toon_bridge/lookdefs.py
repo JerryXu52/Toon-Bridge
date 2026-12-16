@@ -95,6 +95,9 @@ def compact(look):
             out[key] = {k: v for k, v in node.items() if k != "enabled"}
     if look.get("source") == "blend":
         out["source"] = "blend"
+    for key in ("ink", "shadow", "backdrop", "light_tint", "glass"):     # plain switches, see render.py
+        if key in look:
+            out[key] = look[key]
     if look.get("graph"):
         out["graph"] = look["graph"]      # the full node graph edited in Maya: renders use it
     return out

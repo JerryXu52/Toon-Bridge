@@ -68,7 +68,7 @@ def append_materials(names):
     return {m.name: m for m in dst.materials if m is not None}
 
 
-def materials_for(names, looks):
+def materials_for(names, looks, levels=None, light_ref=None):
     """Build each look's node tree from its data, so edits show up on the next render.
 
     A look marked "source": "blend" uses the material from look_library.blend
@@ -81,10 +81,18 @@ def materials_for(names, looks):
     for n in names:
         if n not in mats:
             mats[n] = node_graph.material_for(n, looks[n])
+            tm.clean_transparency(mats[n])
             outline = tm.build_outline(n, looks[n])
             if outline:
                 mats[n + "__outline"] = outline
+    for n in names:
+        if levels and light_ref:
+            tm.apply_light_level(mats[n], levels, light_ref, brightness=not looks[n].get("backdrop"))
     return mats
+
+
+def style_strength(settings):
+    return max(0.0, min(1.0, float(settings.get("style_strength", 1.0))))
 
 
 def texture_exists(path):
@@ -219,6 +227,14 @@ def mark_same_look_seams(me, index, part_looks):
     say("SEAM", me.name, n, "same-look edges marked")
 
 
+def add_smooth(ob, level):
+    """Repeat Maya's smooth mesh preview: the Alembic holds the cage, as Maya stores it."""
+    mod = ob.modifiers.new("MayaSmooth", "SUBSURF")
+    mod.levels = mod.render_levels = level
+    mod.boundary_smooth = "PRESERVE_CORNERS"           # Maya's default boundary rule
+    ob.data.polygons.foreach_set("use_smooth", [True] * len(ob.data.polygons))
+
+
 def apply_looks(shot, imported, looks, outlines_on, hull=True):
     by_name = {o["name"]: o for o in shot["objects"]}
     used = set()
@@ -228,7 +244,9 @@ def apply_looks(shot, imported, looks, outlines_on, hull=True):
             used.add(info.get("look", DEFAULT_LOOK))
             used.update(p.get("look", DEFAULT_LOOK) for p in info.get("parts", []))
     used = {u if u in looks else DEFAULT_LOOK for u in used}
-    mats = materials_for(sorted(used), looks)
+    mats = materials_for(sorted(used), looks,
+                         light_levels(shot), shot.get("settings", {}).get("light_ref"))
+    styled = StyledMaterials(mats, style_strength(shot.get("settings", {})))
     scale = shot.get("settings", {}).get("outline_scale", 1.0)
     report = []
     for ob in imported:
@@ -240,13 +258,27 @@ def apply_looks(shot, imported, looks, outlines_on, hull=True):
             say("WARN unknown look", look, "on", ob.name, "-> using", DEFAULT_LOOK)
             look = DEFAULT_LOOK
         ob[tm.COLOR_ATTR] = info.get("color", [0.8, 0.8, 0.8])
+        if looks[look].get("backdrop"):                  # the ground melts into the background
+            ob[tm.COLOR_ATTR] = shot.get("settings", {}).get("background", [0.92, 0.91, 0.87])
+        if looks[look].get("shadow") is False:           # clear glass lets the light in
+            ob.visible_shadow = False
+        if looks[look].get("ink") is False:              # small print, glowing marks: no ink lines
+            no_ink = bpy.data.collections.get(tm.NO_INK) or bpy.data.collections.new(tm.NO_INK)
+            if no_ink.name not in bpy.context.scene.collection.children:
+                bpy.context.scene.collection.children.link(no_ink)
+            no_ink.objects.link(ob)
+        if info.get("mesh"):                             # letters with holes, see exporter.holed_mesh
+            me = bpy.data.meshes.new(ob.name + "_holes")
+            me.from_pydata([convert.axis(p) for p in info["mesh"]["points"]], [], info["mesh"]["triangles"])
+            ob.data = me
         ob.data.materials.clear()
         parts = info.get("parts") or []
+        own = styled.at(info.get("strength", 1.0))
         if parts:
             # one mesh, several Maya materials (e.g. a metal mask combined into a skin head)
-            look = assign_parts(ob, parts, mats, looks)
+            look = assign_parts(ob, parts, own, looks)
         else:
-            mat = mats[look]
+            mat = own[look]
             tex = info.get("texture")
             if texture_exists(tex):
                 mat = textured_copy(mat, tex, ob.name, posterize=looks[look].get("type") == "pop")
@@ -254,6 +286,8 @@ def apply_looks(shot, imported, looks, outlines_on, hull=True):
             # one material for every face (Alembic face sets would add more slots)
             for poly in ob.data.polygons:
                 poly.material_index = 0
+        if info.get("smooth"):
+            add_smooth(ob, info["smooth"])
         o = lookdefs.normalize(looks[look])["outline"]
         width = (o.get("width_cm", 0) if o.get("enabled") else 0) * convert.CM_TO_M * scale
         if outlines_on and hull and width > 0:
@@ -352,6 +386,56 @@ def spot_cone(cone_deg, penumbra_deg):
         size = cone_deg
         blend = (2 * -penumbra_deg / size) if size > 0 else 0.0
     return math.radians(max(1.0, min(size, 180.0))), max(0.0, min(blend, 1.0))
+
+
+class StyledMaterials(object):
+    """The shot's look materials at any style strength. Objects can differ, so each strength in use
+    gets its own copy of a look: object strength x scene strength."""
+
+    def __init__(self, mats, scene_strength):
+        self.mats, self.scene, self.made = mats, scene_strength, {}
+
+    def at(self, object_strength):
+        k = round(max(0.0, min(1.0, self.scene * float(object_strength))), 2)
+        if k >= 1.0:
+            return self.mats
+        if k not in self.made:
+            self.made[k] = _Strength(self.mats, k)
+        return self.made[k]
+
+
+class _Strength(dict):
+    def __init__(self, mats, k):
+        super().__init__()
+        self.mats, self.k = mats, k
+
+    def __missing__(self, look):
+        mat = self.mats[look].copy()
+        mat.name = "%s@%d%%" % (look, round(self.k * 100))
+        tm.apply_strength(mat, self.k)
+        self[look] = mat
+        return mat
+
+
+def light_levels(shot):
+    """{frame: (directional, ambient)} total intensity as luminance, or None when the shot also has
+    point, spot or area lights: those fall off across a surface, so there is no one level to use."""
+    lights = shot.get("lights", [])
+    if not any(L["type"] == "directional" for L in lights) or \
+            any(L["type"] not in ("directional", "ambient") for L in lights):
+        return None
+    levels = {}
+    for f in sorted({f for L in lights for f in L["frames"]}, key=int):
+        total = {"directional": 0.0, "ambient": 0.0}
+        for L in lights:
+            v = L["frames"].get(f) or next(iter(L["frames"].values()))
+            if v.get("visible", True):
+                col = v.get("color", L["color"])
+                total[L["type"]] += v["intensity"] * sum(c * w for c, w in zip(col, tm.LUMA))
+        if not any(L["type"] == "ambient" for L in lights):      # the fixed fill set up in main()
+            total["ambient"] = sum(c * w for c, w in zip(shot.get("settings", {}).get("ambient", [0.04, 0.04, 0.05]), tm.LUMA))
+        levels[int(f)] = (total["directional"], total["ambient"])
+    return levels
 
 
 def _ambient_of(lights, frame):
@@ -483,6 +567,9 @@ class DeformBaker(object):
             cache.show_viewport = True
             cache.show_render = True
             hull = [m for m in ob.modifiers if m.type == "SOLIDIFY"]
+            smooth = [m for m in ob.modifiers if m.type == "SUBSURF"]      # baked in, so off afterwards
+            for m in smooth:
+                m.show_viewport = True
             for m in hull:
                 m.show_viewport = False
             dg = bpy.context.evaluated_depsgraph_get()
@@ -492,6 +579,8 @@ class DeformBaker(object):
             ob.data = baked
             cache.show_viewport = False
             cache.show_render = False
+            for m in smooth:
+                m.show_viewport = m.show_render = False
             for m in hull:
                 m.show_viewport = True
             if old is not source:
@@ -523,6 +612,9 @@ def main():
         ambient = st.get("ambient", [0.04, 0.04, 0.05])
 
     w, h = shot["resolution"]
+    # Line and print sizes are pixels at reference_height, so a small test matches the big final.
+    print_scale = h / float(st["reference_height"]) if st.get("reference_height") else 1.0
+    strength = style_strength(st)
     samples = 4 if args["preview"] else st.get("samples", 16)
     tm.setup_render(scene, w, h, samples=samples, transparent=st.get("transparent", False))
     if args["preview"]:
@@ -531,7 +623,7 @@ def main():
     if any(AMBIENT_KEYS.get(f, [0]) != [0.0, 0.0, 0.0] for f in AMBIENT_KEYS):
         key_ambient(scene)
     if st.get("outlines", True) and line_mode in ("ink", "both"):
-        px = st.get("line_px", 2.6) * st.get("outline_scale", 1.0)
+        px = max(1.0, st.get("line_px", 2.6) * print_scale * (0.6 + 0.4 * strength)) * st.get("outline_scale", 1.0)
         tm.setup_ink_lines(scene, bpy.context.view_layer, color=st.get("line_color", [0.07, 0.05, 0.09]),
                            outer_px=px, inner_px=px * 0.5)
         say("LINES ink", px)
@@ -553,6 +645,9 @@ def main():
     baker = DeformBaker(scene) if scene.render.use_freestyle else None
     tm.set_aspect(float(w) / float(h))
     shift = int(st.get("misregister_px", 0))
+    if shift:
+        shift = int(round(shift * print_scale * strength)) if strength < 1.0 else \
+            max(1, int(round(shift * print_scale)))
     if args["preview"]:
         shift = shift // 2
     on_twos = st.get("on_twos", False) and len(frames) > 1

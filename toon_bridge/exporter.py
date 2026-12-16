@@ -33,6 +33,8 @@ DEFAULT_SETTINGS = {
     "line_px": 3.2,
     "line_color": [0.05, 0.03, 0.07],
     "misregister_px": 0,         # pop art: offset red/blue print plates by N pixels
+    "reference_height": 0,       # image height the pixel sizes are meant for; 0 = use them as they are
+    "style_strength": 1.0,       # 1 = the full style, 0 = plain two-tone cel (toon_materials.apply_strength)
     "on_twos": False,            # pop art: hold each rendered frame for two frames
 }
 
@@ -168,6 +170,40 @@ def light_data(frames):
     return out
 
 
+LIGHT_REF_ATTR = "defaultRenderGlobals.toonLightRef"
+LUMA = (0.2126, 0.7152, 0.0722)
+
+
+def light_level():
+    """(directional, ambient) total light intensity now, as luminance; visible lights only."""
+    f = cmds.currentTime(query=True)
+    total = {"directional": 0.0, "ambient": 0.0}
+    for L in light_data([int(f)]):
+        v = L["frames"][str(int(f))]
+        if L["type"] in total and v["visible"]:
+            total[L["type"]] += v["intensity"] * sum(c * w for c, w in zip(v["color"], LUMA))
+    return total["directional"], total["ambient"] or sum(c * w for c, w in zip(DEFAULT_SETTINGS["ambient"], LUMA))
+
+
+def set_light_ref(level=None):
+    """Call the current light intensity normal: looks print their own colours at this level, and
+    brighter or darker lights brighten or darken the render from here."""
+    if not cmds.objExists(LIGHT_REF_ATTR):
+        cmds.addAttr("defaultRenderGlobals", longName="toonLightRef", dataType="string")
+    cmds.setAttr(LIGHT_REF_ATTR, json.dumps(list(level or light_level())), type="string")
+
+
+def light_ref():
+    """The scene's normal light level; the first render records the one it starts with."""
+    text = cmds.getAttr(LIGHT_REF_ATTR) if cmds.objExists(LIGHT_REF_ATTR) else ""
+    if not text:
+        if light_level()[0] <= 0.0:
+            return None
+        set_light_ref()
+        text = cmds.getAttr(LIGHT_REF_ATTR)
+    return json.loads(text)
+
+
 def light_signature():
     """Cheap fingerprint of every light's current state (for live light sync)."""
     f = cmds.currentTime(q=True)
@@ -178,6 +214,8 @@ def light_signature():
             t = cmds.listRelatives(shape, parent=True, fullPath=True)[0]
             v = _light_frame(shape, t, kind, f)
             sig.append((shape, json.dumps(v, sort_keys=True, default=str)))
+    sig.append(("strength", scene_strength()))          # live sync follows the style strength too
+    sig.append(("normal", cmds.getAttr(LIGHT_REF_ATTR) if cmds.objExists(LIGHT_REF_ATTR) else ""))
     return tuple(sig)
 
 
@@ -187,6 +225,7 @@ def update_shot_lights(shot_json):
         shot = json.load(fh)
     frames = list(range(int(shot["frame_start"]), int(shot["frame_end"]) + 1))
     shot["lights"] = light_data(frames)
+    shot.setdefault("settings", {}).update(light_ref=light_ref(), style_strength=scene_strength())
     shot["lights_updated"] = datetime.datetime.now().isoformat(timespec="seconds")
     with open(shot_json, "w") as fh:
         json.dump(shot, fh, indent=1)
@@ -201,6 +240,21 @@ def scene_background():
     if cmds.objExists(BG_ATTR):
         return list(cmds.getAttr(BG_ATTR)[0])
     return None
+
+
+STRENGTH_ATTR = "defaultRenderGlobals.toonStrength"
+
+
+def scene_strength():
+    """How strong the style is in this scene, 0..1 (saved with the scene)."""
+    return cmds.getAttr(STRENGTH_ATTR) if cmds.objExists(STRENGTH_ATTR) else 1.0
+
+
+def set_scene_strength(value):
+    if not cmds.objExists(STRENGTH_ATTR):
+        cmds.addAttr("defaultRenderGlobals", longName="toonStrength", attributeType="double",
+                     minValue=0.0, maxValue=1.0, defaultValue=1.0)
+    cmds.setAttr(STRENGTH_ATTR, max(0.0, min(1.0, value)))
 
 
 def set_scene_background(rgb):
@@ -228,11 +282,38 @@ def alembic_roots(transforms):
 def export_alembic(roots, start, end, path):
     if not cmds.pluginInfo("AbcExport", query=True, loaded=True):
         cmds.loadPlugin("AbcExport", quiet=True)
-    job = "-frameRange %d %d -uvWrite -worldSpace -writeVisibility -stripNamespaces -dataFormat ogawa" % (start, end)
+    # writeCreases: Maya crease edges reach Blender, where smoothed meshes are subdivided again
+    job = "-frameRange %d %d -uvWrite -writeCreases -worldSpace -writeVisibility -stripNamespaces -dataFormat ogawa" % (start, end)
     for r in roots:
         job += " -root %s" % r
     job += ' -file "%s"' % path.replace("\\", "/")
     cmds.AbcExport(j=job)
+
+
+def smooth_level(transform):
+    """Subdivision level of Maya's smooth mesh preview (the 3 key) on this object, 0 if off."""
+    shape = _shape(transform, "mesh")
+    if not shape or not cmds.getAttr(shape + ".displaySmoothMesh"):
+        return 0
+    return min(3, int(cmds.getAttr(shape + ".smoothLevel")))
+
+
+def holed_mesh(transform):
+    """Triangles of a mesh whose faces have holes (Type tool letters: 8, 6, A), else None.
+
+    Alembic has no faces with holes, so the hole would be filled in. Only still meshes:
+    the points are read once, in object space, at the current frame.
+    """
+    from maya.api import OpenMaya as om
+    shape = _shape(transform, "mesh")
+    fn = om.MFnMesh(om.MSelectionList().add(shape).getDagPath(0))
+    moving = [n for n in cmds.ls(cmds.listHistory(shape) or [], type="geometryFilter")
+              if cmds.nodeType(n) not in ("shellDeformer", "vectorAdjust")]      # the Type tool's own
+    if not len(fn.getHoles()) or moving:
+        return None
+    tris = list(fn.getTriangles()[1])
+    return {"points": [[round(c, 6) for c in (p.x, p.y, p.z)] for p in fn.getPoints(om.MSpace.kObject)],
+            "triangles": [tris[i:i + 3] for i in range(0, len(tris), 3)]}
 
 
 def export_shot(camera, start, end, shot_dir=None, settings=None, objects=None, looks_file=None):
@@ -257,7 +338,12 @@ def export_shot(camera, start, end, shot_dir=None, settings=None, objects=None, 
             "color": looks_mod.object_color(t),
             "texture": looks_mod.object_texture(t),
             "weld": looks_mod.get_weld_group(t),
+            "smooth": smooth_level(t),
+            "strength": looks_mod.get_strength(t),
         })
+        holed = holed_mesh(t)
+        if holed:
+            obj_info[-1]["mesh"] = holed
         parts = looks_mod.material_parts(t)
         if parts:
             obj_info[-1]["parts"] = parts
@@ -266,6 +352,8 @@ def export_shot(camera, start, end, shot_dir=None, settings=None, objects=None, 
     bg = scene_background()
     if bg:
         st["background"] = bg
+    st["style_strength"] = scene_strength()
+    st["light_ref"] = light_ref()
     st.update(settings or {})
     shot = {
         "version": 1,

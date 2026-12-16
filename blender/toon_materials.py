@@ -14,6 +14,7 @@ outputs that colour exactly (the scene uses the Standard view transform).
 """
 import bpy
 
+NO_INK = "TB No Ink"      # collection of objects the ink lines skip (looks with "ink": false)
 COLOR_ATTR = "tb_color"   # per-object custom property written by render.py
 
 
@@ -239,7 +240,167 @@ def build_look(name, look):
             result = mix(edge, result, list(rim["color"]), "TB Rim light", 1800, 300)
 
     links.new(result, emit.inputs["Color"])
+    if lk.get("glass"):
+        _glass(nodes, links, node, lk["glass"], emit, out)
     return mat
+
+
+def _glass(nodes, links, node, g, emit, out):
+    """See-through glass: "opacity" of the toon colour over what is behind it, and a hard slanted
+    sky band of "band_color" where the reflection points higher than "band_height"."""
+    tc = node("ShaderNodeTexCoord", "TB Reflection", 1500, -500)
+    sep = node("ShaderNodeSeparateXYZ", "TB Reflection XYZ", 1700, -500)
+    links.new(tc.outputs["Reflection"], sep.inputs[0])
+    slant = _math(nodes, links, "MULTIPLY", sep.outputs["Y"], 0.35, (1850, -620))
+    height = _math(nodes, links, "ADD", sep.outputs["Z"], slant, (2000, -500))
+    sky = _math(nodes, links, "GREATER_THAN", height, g.get("band_height", 0.6), (2150, -500))
+    band = node("ShaderNodeVectorMath", "TB Sky band", 2150, -250)
+    band.operation = "MULTIPLY"
+    band.inputs[0].default_value = g.get("band_color", [0.1, 0.1, 0.1])
+    links.new(sky, band.inputs[1])
+    add = node("ShaderNodeVectorMath", "TB Glass colour", 2250, 100)
+    add.operation = "ADD"
+    links.new(emit.inputs["Color"].links[0].from_socket, add.inputs[0])
+    links.new(band.outputs[0], add.inputs[1])
+    links.new(add.outputs[0], emit.inputs["Color"])
+    clear = node("ShaderNodeBsdfTransparent", "TB See-through", 2400, -200)
+    mix = node("ShaderNodeMixShader", "TB Glass", 2600, 0)
+    mix.inputs[0].default_value = g.get("opacity", 0.5)
+    links.new(clear.outputs[0], mix.inputs[1])
+    links.new(emit.outputs[0], mix.inputs[2])
+    out.location = (2800, 0)
+    links.new(mix.outputs[0], out.inputs["Surface"])
+
+
+LUMA = (0.2126, 0.7152, 0.0722)
+
+
+def apply_light_level(mat, levels, ref, brightness=True):
+    """Make a toon material follow the Maya light intensity.
+
+    Bands only ask "lit or not", so on its own a light twice as strong draws the same picture.
+    Here the two jobs of the light are separated: its direction places the shadow edge, and its
+    intensity sets how bright the colours print.
+
+      levels  {frame: (key, ambient)}  total directional and ambient intensity (luminance)
+      ref     (key, ambient)           the intensities that print a look's colours unchanged
+
+    Light value: (L - ambient) * ref_key / key + ref_ambient, so the edge stays where it was drawn.
+    Brightness:  lit bands x key / ref_key. Shadow bands follow the key too, but less, and the
+                 ambient light lifts them; they never print brighter than the lit side.
+    brightness=False keeps only the steady shadow edge (the ground, which must match the backdrop).
+    """
+    tree = mat.node_tree
+    nodes, links = tree.nodes, tree.links
+    ramp, light = nodes.get("TB Bands"), nodes.get("TB Light value")
+    if ramp is None or light is None:
+        return                                  # a hand-made tree without the template's light nodes
+    bands = sorted(ramp.color_ramp.elements, key=lambda e: e.position)
+    if len(bands) < 2:
+        return                                  # unlit look: glowing parts ignore the lights
+
+    def value(label, per_frame, y):
+        n = nodes.new("ShaderNodeValue")
+        n.name = n.label = label
+        n.location = (-1500, y)
+        sock = n.outputs[0]
+        frames = sorted(per_frame)
+        sock.default_value = per_frame[frames[0]]
+        if len(set(per_frame.values())) > 1:
+            for f in frames:
+                sock.default_value = per_frame[f]
+                sock.keyframe_insert("default_value", frame=f)
+        return sock
+
+    def gain(now, was):
+        return max(0.0, min(4.0, now / was)) if was > 1e-4 and brightness else 1.0
+
+    def shade(k, a):
+        kg = gain(k, ref[0])
+        return min(0.7 * kg + 0.3 * gain(a, ref[1]), 1.35 * kg) if kg > 0.0 else 0.3 * gain(a, ref[1])
+
+    key_gain = value("TB Key brightness", {f: gain(k, ref[0]) for f, (k, _a) in levels.items()}, 900)
+    amb_gain = value("TB Ambient brightness", {f: shade(k, a) for f, (k, a) in levels.items()}, 800)
+    ambient = value("TB Ambient now", {f: a for f, (_k, a) in levels.items()}, 700)
+    norm = value("TB Key normalise", {f: (ref[0] / k if k > 1e-4 else 0.0) for f, (k, _a) in levels.items()}, 600)
+
+    users = [l.to_socket for l in light.outputs[0].links
+             if l.to_node.name not in ("TB Light value safe", "TB Has light")]        # those read the hue
+    direct = _math(nodes, links, "SUBTRACT", light.outputs[0], ambient, (-1000, 700))
+    even = _math(nodes, links, "ADD", _math(nodes, links, "MULTIPLY", direct, norm, (-900, 700)), ref[1], (-800, 700))
+    for s in users:
+        links.new(even, s)
+    shine = nodes.get("TB Specular to RGB")
+    if shine is not None:                       # glints are the key light's; a bright dome is not one
+        ends = [l.to_socket for l in shine.outputs["Color"].links]
+        spec = _math(nodes, links, "SUBTRACT", shine.outputs["Color"], ambient, (-560, -120))
+        spec = _math(nodes, links, "ADD", _math(nodes, links, "MULTIPLY", spec, norm, (-500, -120)), ref[1], (-440, -120))
+        for s in ends:
+            links.new(spec, s)
+
+    lit = _math(nodes, links, "GREATER_THAN", even, bands[1].position, (-700, 900))
+    mix = nodes.new("ShaderNodeMix")
+    mix.name = mix.label = "TB Light brightness"
+    mix.location = (-600, 800)
+    links.new(lit, mix.inputs["Factor"])
+    links.new(amb_gain, mix.inputs[2])
+    links.new(key_gain, mix.inputs[3])
+    out = [l.to_socket for l in ramp.outputs["Color"].links]
+    scale = nodes.new("ShaderNodeVectorMath")
+    scale.name = scale.label = "TB Bands x Light"
+    scale.operation = "SCALE"
+    scale.location = (-560, 420)
+    links.new(ramp.outputs["Color"], scale.inputs[0])
+    links.new(mix.outputs[0], scale.inputs["Scale"])
+    for s in out:
+        links.new(scale.outputs[0], s)
+
+
+def soften_band(rgb, strength):
+    """A shadow band at `strength`: 1 = as the look says, 0 = a light, nearly neutral shadow."""
+    if max(rgb) >= 1.0:
+        return list(rgb)                       # lit and highlight bands stay
+    grey = 1.0 - (1.0 - sum(rgb) / 3.0) * 0.7
+    soft = (grey * 0.98, grey * 0.98, min(1.0, grey * 1.04))
+    return [s + (c - s) * strength for c, s in zip(rgb, soft)]
+
+
+def apply_strength(mat, strength):
+    """Turn a look's style effects down: 1 = full style, 0 = plain two-tone cel.
+
+    Works on the finished node tree through the template's TB node names, so looks edited in
+    the node editor follow too (as far as they keep those nodes). Materials keep their own
+    colour; metal keeps some of its glint.
+    """
+    if strength >= 1.0:
+        return
+    tree = mat.node_tree
+    nodes, links = tree.nodes, tree.links
+
+    def fade(node):
+        """Multiply a Mix node's factor by the strength."""
+        fac = next(s for s in node.inputs if s.enabled and s.name == "Factor")
+        if fac.links:
+            m = nodes.new("ShaderNodeMath")
+            m.operation = "MULTIPLY"
+            m.name = m.label = node.name + " strength"
+            m.location = (node.location.x - 180, node.location.y - 160)
+            m.inputs[1].default_value = strength
+            links.new(fac.links[0].from_socket, m.inputs[0])
+            links.new(m.outputs[0], fac)
+
+    for n in list(nodes):
+        if n.type == "MIX" and n.name in ("TB Halftone", "TB Hatching", "TB Rim light"):
+            fade(n)
+        elif n.type == "VECT_MATH" and n.name in ("TB Rim colour", "TB Specular colour"):
+            k = strength if n.name == "TB Rim colour" else 0.4 + 0.6 * strength
+            n.inputs[0].default_value = [c * k for c in n.inputs[0].default_value]
+        elif n.type == "HUE_SAT" and n.name == "TB Saturation":
+            s = n.inputs["Saturation"]
+            s.default_value = 1.0 + (s.default_value - 1.0) * strength
+        elif n.type == "VALTORGB" and n.name == "TB Bands":
+            for e in n.color_ramp.elements:
+                e.color = (*soften_band(list(e.color)[:3], strength), 1.0)
 
 
 def build_outline(name, look):
@@ -321,6 +482,8 @@ def setup_render(scene, width, height, samples=16, transparent=False):
     ee.use_fast_gi = False
     ee.shadow_ray_count = 1
     ee.shadow_resolution_scale = 1.0
+    pools = [i.identifier for i in ee.bl_rna.properties["shadow_pool_size"].enum_items]
+    ee.shadow_pool_size = max(pools, key=int)          # room for fine shadow edges in big scenes
 
 
 def toon_light(light_data):
@@ -328,7 +491,7 @@ def toon_light(light_data):
     light_data.use_shadow = True
     light_data.use_shadow_jitter = False
     light_data.shadow_filter_radius = 0.5
-    light_data.shadow_maximum_resolution = 0.001
+    light_data.shadow_maximum_resolution = 0.0001     # metres: shots are small (1 Maya unit = 1 cm)
     if light_data.type == "SUN":
         light_data.angle = 0.0
     else:
@@ -358,6 +521,14 @@ def setup_world(scene, background, ambient):
     links.new(bg_amb.outputs[0], mix.inputs[1])
     links.new(bg_cam.outputs[0], mix.inputs[2])
     links.new(mix.outputs[0], out.inputs["Surface"])
+
+
+def clean_transparency(mat):
+    """See-through looks (glass) blend smoothly; EEVEE's default dithering makes them grainy."""
+    if any(n.type == "BSDF_TRANSPARENT" for n in mat.node_tree.nodes) and hasattr(mat, "surface_render_method"):
+        mat.surface_render_method = "BLENDED"
+        mat.use_transparency_overlap = False
+        mat.use_transparent_shadow = True
 
 
 def setup_ink_lines(scene, view_layer, color=(0.07, 0.05, 0.09), outer_px=2.6, inner_px=1.3,
@@ -392,6 +563,11 @@ def setup_ink_lines(scene, view_layer, color=(0.07, 0.05, 0.09), outer_px=2.6, i
                      "select_external_contour", "select_material_boundary", "select_ridge_valley",
                      "select_suggestive_contour", "select_edge_mark"):
             setattr(ls, attr, edges.get(attr, False))
+        skip = bpy.data.collections.get(NO_INK)
+        if skip is not None:
+            ls.select_by_collection = True
+            ls.collection = skip
+            ls.collection_negation = "EXCLUSIVE"
         st = ls.linestyle
         st.name = "Toon_" + name
         st.color = color
