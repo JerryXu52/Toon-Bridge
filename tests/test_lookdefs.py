@@ -12,7 +12,7 @@ LOOKS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 class LookdefsTest(unittest.TestCase):
     def test_every_library_look_normalizes(self):
-        looks = {k: v for k, v in json.load(open(LOOKS)).items() if not k.startswith("_")}
+        looks = {k: v for k, v in json.load(open(LOOKS, encoding="utf-8")).items() if not k.startswith("_")}
         for name, look in looks.items():
             full = lookdefs.normalize(look)
             for key in lookdefs.DEFAULTS:
@@ -47,7 +47,7 @@ class LookdefsTest(unittest.TestCase):
         """1.0.0 lost this: saving in the Look Editor switched off the flat print colours on photos."""
         saved = lookdefs.compact({"type": "pop", "base_color": "maya"})
         self.assertEqual(lookdefs.normalize(saved)["texture_steps"], 5)
-        looks = json.load(open(LOOKS))
+        looks = json.load(open(LOOKS, encoding="utf-8"))
         for name in ("pop_comic", "pop_skin", "pop_ground"):
             self.assertEqual(lookdefs.normalize(looks[name])["texture_steps"], 5, name)
 

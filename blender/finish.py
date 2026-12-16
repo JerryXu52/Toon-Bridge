@@ -177,29 +177,66 @@ class InkLayer(object):
             r.film_transparent, r.filepath, im.color_mode, vl.use_solid, vl.use_sky = keep
 
 
-def distance_pass(scene, view_layer, path):
-    """Distance from the camera to what each pixel shows, in Blender units (the background is very far)."""
-    mat = bpy.data.materials.get("TB Distance")
-    if mat is None:
-        mat = bpy.data.materials.new("TB Distance")
-        mat.use_nodes = True
-        nodes, links = mat.node_tree.nodes, mat.node_tree.links
-        nodes.clear()
-        cam, emit, out = (nodes.new("ShaderNode" + n) for n in ("CameraData", "Emission", "OutputMaterial"))
-        links.new(cam.outputs["View Distance"], emit.inputs["Strength"])
-        links.new(emit.outputs[0], out.inputs["Surface"])
+def _override_pass(scene, view_layer, path, mat, samples, exr=False, transparent=True):
+    """Render the frame with one material on everything."""
     r, ee = scene.render, scene.eevee
     im = r.image_settings
     keep = (r.film_transparent, r.filepath, ee.taa_render_samples, im.file_format, im.color_mode, im.color_depth)
     try:
         view_layer.material_override = mat
-        r.film_transparent, r.filepath, ee.taa_render_samples = True, path, 1
-        im.file_format, im.color_mode, im.color_depth = "OPEN_EXR", "RGBA", "32"
+        r.film_transparent, r.filepath, ee.taa_render_samples = transparent, path, samples
+        if exr:
+            im.file_format, im.color_mode, im.color_depth = "OPEN_EXR", "RGBA", "32"
+        else:
+            im.color_mode = "RGBA"
         bpy.ops.render.render(write_still=True)
     finally:
         view_layer.material_override = None
         r.film_transparent, r.filepath, ee.taa_render_samples = keep[:3]
         im.file_format, im.color_mode, im.color_depth = keep[3:]
+
+
+def _flat_material(name, source, output, socket):
+    """An emission material fed by one node."""
+    mat = bpy.data.materials.get(name)
+    if mat is None:
+        mat = bpy.data.materials.new(name)
+        mat.use_nodes = True
+        nodes, links = mat.node_tree.nodes, mat.node_tree.links
+        nodes.clear()
+        src, emit, out = (nodes.new("ShaderNode" + n) for n in (source, "Emission", "OutputMaterial"))
+        links.new(src.outputs[output], emit.inputs[socket])
+        links.new(emit.outputs[0], out.inputs["Surface"])
+        if source == "Attribute":
+            src.attribute_type, src.attribute_name = "OBJECT", MATTE_ATTR
+    return mat
+
+
+def distance_pass(scene, view_layer, path, keep=False):
+    """Distance from the camera to what each pixel shows, in Blender units (the background is very far).
+    With `keep` the picture stays on disk as a layer."""
+    _override_pass(scene, view_layer, path, _flat_material("TB Distance", "CameraData", "View Distance", "Strength"),
+                   1, exr=True)
     a = load(path)
-    os.remove(path)
+    if not keep:
+        os.remove(path)
     return np.where(a[..., 3] > 0.5, a[..., 0], 1e6)
+
+
+MATTE_ATTR = "tb_matte"
+
+
+def matte_colours(objects):
+    """Give every object its own flat colour. Returns {object name: "#rrggbb" as in the picture}."""
+    import colorsys
+    names = {}
+    for i, ob in enumerate(sorted((o for o in objects if o.type == "MESH"), key=lambda o: o.name)):
+        rgb = colorsys.hsv_to_rgb((i * 0.618034) % 1.0, (1.0, 0.7, 0.45)[i % 3], (1.0, 0.8, 0.6)[(i // 3) % 3])
+        ob[MATTE_ATTR] = [float(_linear(np.float64(c))) for c in rgb]
+        names[ob.name] = "#%02x%02x%02x" % tuple(int(round(c * 255)) for c in rgb)
+    return names
+
+
+def matte_pass(scene, view_layer, path):
+    _override_pass(scene, view_layer, path, _flat_material("TB Matte", "Attribute", "Color", "Color"),
+                   scene.eevee.taa_render_samples)

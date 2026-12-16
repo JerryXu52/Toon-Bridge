@@ -415,7 +415,7 @@ class ToonBridgePanel(MayaQWidgetDockableMixin, QtWidgets.QWidget):
                 "end": self.end_spin.value(), "quality": self.quality_group.checkedId(),
                 "line": self.line_combo.currentData(), "outline": self.outline_spin.value(),
                 "misreg": self.misreg_spin.value(), "twos": self.twos_chk.isChecked(),
-                "print": {k: self.settings()[k] for k in ("offset_by_depth", "dots_on", "paper")},
+                "print": {k: self.settings()[k] for k in ("offset_by_depth", "dots_on", "paper", "layers")},
                 "transparent": self.transp_chk.isChecked(), "sel_only": self.sel_only_chk.isChecked(),
                 "out": self.out_edit.text(), "advanced": self.adv_btn.isChecked(),
                 "preview": self.preview_chk.isChecked(), "follow": self.follow_chk.isChecked(),
@@ -669,6 +669,7 @@ class ToonBridgePanel(MayaQWidgetDockableMixin, QtWidgets.QWidget):
         self.depth_chk.setChecked(bool(s.get("offset_by_depth")))
         self.dots_combo.setCurrentIndex(max(0, self.dots_combo.findData(s.get("dots_on", "screen"))))
         self.paper_spin.setValue(int(round(100 * s.get("paper", 0))))
+        self.layers_chk.setChecked(bool(s.get("layers")))
 
     def match_render(self, shot_json=None):
         """Make this scene render like an earlier one. Looks on objects are not changed."""
@@ -1006,6 +1007,12 @@ class ToonBridgePanel(MayaQWidgetDockableMixin, QtWidgets.QWidget):
         self.render_btn.setObjectName("primary")
         self.render_btn.clicked.connect(self.render_clicked)
         card.body.addWidget(self.render_btn)
+        self.resume_btn = QtWidgets.QPushButton("")
+        self.resume_btn.setToolTip(tr("Render the frames that are missing, from the scene as it was when the render started.\n"
+                                      "To include later changes, render again."))
+        self.resume_btn.setVisible(False)
+        self.resume_btn.clicked.connect(self.resume)
+        card.body.addWidget(self.resume_btn)
         prow = QtWidgets.QHBoxLayout()
         self.progress = QtWidgets.QProgressBar()
         self.progress.setRange(0, 1)
@@ -1071,6 +1078,10 @@ class ToonBridgePanel(MayaQWidgetDockableMixin, QtWidgets.QWidget):
         af.addRow(tr("Background"), self.bg_btn)
         self.transp_chk = QtWidgets.QCheckBox(tr("Transparent background"))
         af.addRow("", self.transp_chk)
+        self.layers_chk = QtWidgets.QCheckBox(tr("Save layers for compositing"))
+        self.layers_chk.setToolTip(tr("In a layers folder next to the frames: colour without ink, the ink lines, distance (EXR),\n"
+                                      "and a flat colour for every object to select it by."))
+        af.addRow("", self.layers_chk)
         self.line_combo.currentIndexChanged.connect(self._save_lines)
         self.outline_spin.valueChanged.connect(self._save_lines)
         self.misreg_spin.valueChanged.connect(self._save_lines)
@@ -1079,6 +1090,7 @@ class ToonBridgePanel(MayaQWidgetDockableMixin, QtWidgets.QWidget):
         self.paper_spin.valueChanged.connect(self._save_lines)
         self.twos_chk.toggled.connect(self._save_lines)
         self.transp_chk.toggled.connect(self._save_lines)
+        self.layers_chk.toggled.connect(self._save_lines)
         self.sel_only_chk = QtWidgets.QCheckBox(tr("Only selected objects"))
         self.sel_only_chk.setToolTip(tr("Send just the Maya selection, e.g. to leave out rig control shapes"))
         af.addRow("", self.sel_only_chk)
@@ -1129,6 +1141,7 @@ class ToonBridgePanel(MayaQWidgetDockableMixin, QtWidgets.QWidget):
             "paper": self.paper_spin.value() / 100.0,
             "on_twos": self.twos_chk.isChecked(),
             "transparent": self.transp_chk.isChecked(),
+            "layers": self.layers_chk.isChecked(),
         }
 
     def _show_background(self):
@@ -1203,9 +1216,22 @@ class ToonBridgePanel(MayaQWidgetDockableMixin, QtWidgets.QWidget):
         self.last_shot_dir = shot_dir
         return self._start_job(shot)
 
-    def _start_job(self, shot, status=None):
+    def _show_resume(self):
+        root = self.out_edit.text()
+        left = launcher.unfinished(root) if root else None
+        self.resume_btn.setVisible(bool(left))
+        if left:
+            self.resume_btn.setText(tr("Continue the last render (%d of %d frames done)") % left)
+
+    def resume(self):
+        if self.job and self.job.running():
+            return False
+        self.last_shot_dir = self.out_edit.text()
+        return self._start_job(os.path.join(self.last_shot_dir, "shot.json"), resume=True)
+
+    def _start_job(self, shot, status=None, resume=False):
         preview = self.quality_group.checkedId() == 1
-        self.job = launcher.BlenderJob(launcher.build_command(shot, preview=preview), self)
+        self.job = launcher.BlenderJob(launcher.build_command(shot, preview=preview, resume=resume), self)
         self.job.message.connect(self._log)
         self.job.progress.connect(self._progress)
         self.job.frame_done.connect(self.viewer.add)
@@ -1294,13 +1320,23 @@ class ToonBridgePanel(MayaQWidgetDockableMixin, QtWidgets.QWidget):
         self.progress.setRange(0, 1)
         self.progress.setValue(1 if ok else 0)
         self.status(("✔ " + summary) if ok else summary)
+        self._show_resume()
+        self._write_log()
         self.render_card.set_done(ok)
         self._update_result_buttons()
         if ok and self.ip_btn.isChecked():
             self.show_in_viewport(True)
 
+    def _write_log(self):
+        try:
+            with open(os.path.join(self._shot_dir(), "render.log"), "w", encoding="utf-8") as f:
+                f.write("\n".join(self._log_lines))
+        except OSError:
+            pass                         # the log is also in the panel
+
     def _busy(self, on):
         self.render_btn.setEnabled(not on)
+        self.resume_btn.setEnabled(not on)
         self.stop_btn.setVisible(on)
 
     def _log(self, line):
@@ -1357,6 +1393,7 @@ class ToonBridgePanel(MayaQWidgetDockableMixin, QtWidgets.QWidget):
         self.last_shot_dir = self.out_edit.text() if n else None
         if n:
             self.status(tr("Showing your last render (%d frames).") % n)
+        self._show_resume()
         self._update_result_buttons()
         return n
 
@@ -1441,7 +1478,29 @@ class ToonBridgePanel(MayaQWidgetDockableMixin, QtWidgets.QWidget):
         t = QtWidgets.QPlainTextEdit("\n".join(self._log_lines) or tr("(nothing yet)"))
         t.setReadOnly(True)
         lay.addWidget(t)
+        b = QtWidgets.QPushButton(tr("Save a problem report…"))
+        b.setToolTip(tr("A zip with versions, the scene check, settings, this log and shot.json.\n"
+                        "It holds object and texture names, but no geometry or pictures."))
+        b.clicked.connect(lambda: self.save_report())
+        lay.addWidget(b)
         box.show()
+
+    def save_report(self, path=None):
+        from . import report
+        if not path:
+            path = QtWidgets.QFileDialog.getSaveFileName(
+                self, tr("Save a problem report…"), os.path.join(os.path.expanduser("~"), "toon_bridge_report.zip"),
+                "ZIP (*.zip)")[0]
+        if not path:
+            return None
+        try:
+            report.save(path, "\n".join(self._log_lines), self.results or [], self.settings(),
+                        os.path.join(self._shot_dir(), "shot.json"), cmds.about(installedVersion=True))
+        except OSError as exc:
+            self.status(tr("The report could not be saved: %s") % exc)
+            return None
+        self.status(tr("Report saved: %s") % path)
+        return path
 
     # ------------------------------------------------------------------ plumbing
     def status(self, text):

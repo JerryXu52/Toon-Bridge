@@ -381,5 +381,14 @@
   "On the surfaces: dots and hatching move and turn with the objects": "En las superficies: los puntos y el rayado se mueven y giran con los objetos",
   "Dots": "Puntos",
   "Paper": "Papel",
-  "Paper fibres, and small flecks where dark ink missed the paper": "Fibras de papel y pequeñas motas donde la tinta oscura no llegó al papel"
+  "Paper fibres, and small flecks where dark ink missed the paper": "Fibras de papel y pequeñas motas donde la tinta oscura no llegó al papel",
+  "Save layers for compositing": "Guardar capas para composición",
+  "In a layers folder next to the frames: colour without ink, the ink lines, distance (EXR),\nand a flat colour for every object to select it by.": "En una carpeta layers junto a los fotogramas: color sin tinta, líneas de tinta, distancia (EXR)\ny un color plano por objeto para seleccionarlo.",
+  "Render the frames that are missing, from the scene as it was when the render started.\nTo include later changes, render again.": "Renderiza los fotogramas que faltan, con la escena tal como estaba al empezar.\nPara incluir cambios posteriores, renderiza de nuevo.",
+  "Continue the last render (%d of %d frames done)": "Continuar el último render (%d de %d fotogramas listos)",
+  "Stopped. %d frame(s) are finished.": "Detenido. %d fotograma(s) terminados.",
+  "Save a problem report…": "Guardar un informe del problema…",
+  "A zip with versions, the scene check, settings, this log and shot.json.\nIt holds object and texture names, but no geometry or pictures.": "Un zip con versiones, la revisión de la escena, los ajustes, este registro y shot.json.\nContiene nombres de objetos y texturas, pero no geometría ni imágenes.",
+  "The report could not be saved: %s": "No se pudo guardar el informe: %s",
+  "Report saved: %s": "Informe guardado: %s"
 }

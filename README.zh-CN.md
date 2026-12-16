@@ -112,11 +112,16 @@
 
 位于第 3 步的“高级设置”中，并随场景保存：
 
-* **套色错位**会移动红色和蓝色色版。**错位随深度增加**会让主体保持清晰，并让更近或更远的部分分离成色版。开启景深时，以摄影机的焦点距离为清晰位置。
+* **颜色错位**会移动红色和蓝色色版。**错位随深度增加**会让主体保持清晰，并让更近或更远的部分分离成色版。开启景深时，以摄影机的焦点距离为清晰位置。
 * **网点**：“在画面上”是印刷效果；“在物体表面上”会让网点和排线跟随物体移动。
 * **纸张**会添加纤维纹理，以及深色油墨未覆盖纸面处的小白点。
 
-每次渲染还会把墨线单独写入帧文件夹旁边的 `lines/ink.####.png`，方便合成。
+* **保存合成用图层**会在帧旁边写入 `layers` 文件夹：不含墨线的颜色、墨线、距离（EXR，单位为米），以及每个物体的纯色（对应关系见 `mattes.json`）。
+
+### 渲染中断或出错时
+
+* 点击**取消**或 Blender 意外停止后，**继续上次渲染**只会渲染缺少的帧，并使用渲染开始时的场景。
+* **日志 → 保存问题报告…**会生成一个 zip 文件，包含版本、场景检查、设置、日志和 `shot.json`。其中有物体和贴图的名称，但没有几何体或图片。
 
 ### 风格强度、光照亮度与共用场景
 
@@ -224,11 +229,14 @@ Toon Bridge 最初是我在 SVA 的一个研究项目。下面介绍它的设计
 ## 命令行与脚本
 
 ```bash
+mayapy toon_bridge/batch.py shotA.ma shotB.ma --out renders --frames 1-48 --fix     # 渲染多个场景，无需打开 Maya
 mayapy tests/run_end_to_end.py --all --pop     # 演示镜头：生成、检查、导出、渲染所有帧并验证
 mayapy tests/stress_scenes.py                  # 用 Maya 示例场景测试（并生成 GIF 和视频）
 blender -b --factory-startup --python blender/render.py -- path/to/shot.json [--frame 12] [--preview]
 blender -b --python blender/build_library.py -- --sheet docs/images/look_sheet.png   # 重新生成外观库
 ```
+`batch.py` 还支持 `--camera`、`--style`、`--preview`、`--layers` 和 `--resume`。它从不保存场景；只有全部场景渲染成功时，退出代码才是 0。
+
 在 Maya 的 Python 中：`toon_bridge.exporter.export_shot(camera, start, end, folder)` 导出镜头；
 `toon_bridge.launcher.build_command(shot_json)` 返回对应的 Blender 命令。
 
@@ -245,14 +253,15 @@ blender -b --python blender/build_library.py -- --sheet docs/images/look_sheet.p
 | `blender -b --python tests/graph_roundtrip_blender.py` | 库中每个外观，以及一个包含框、转接点和节点组的节点图：节点树 → JSON → 重建 → 得到完全相同的 JSON |
 | `python3 -m unittest tests.test_graph_model` | 节点图编辑规则：名称唯一、新连接替换旧连接、删除节点时同时删除连线 |
 | `python3 -m unittest tests.test_lookdefs` | 库中每个外观都符合模板；旧格式可以转换；保存后再读取，内容一致 |
-| `mayapy tests/ui_smoke.py`：加载插件并操作真实面板 | 35/35：加载/卸载插件、风格卡片按名称指定外观、单独设置物体外观、全部修复、通过后台 Blender 渲染单帧和范围、查看器跟随时间轴、摄影机图像平面、导出 MP4 |
+| `mayapy tests/ui_smoke.py`：加载插件并操作真实面板 | 40/40：加载/卸载插件、风格卡片按名称指定外观、单独设置物体外观、全部修复、通过后台 Blender 渲染单帧和范围、查看器跟随时间轴、摄影机图像平面、导出 MP4 |
 | `mayapy tests/scene_setup_smoke.py` | 19/19：匹配之前的渲染、角色 + 载具场景（比例、地面、一套灯光）、场景和组的风格强度、标准光照；线条选项和强度在刷新、保存和重新打开后保持不变 |
 | `python3 tests/test_styles.py` | 按完整单词从名称推断外观：`Door_Rear` 不会被当成耳朵（ear），`Headlight` 不会被当成头（head） |
 | 在 Maya 2026 中通过真实面板对一辆 510 个网格的汽车进行现场测试（2026-12-16，[图片](docs/images/vehicle_test.jpg)） | 强度 40% 和 100%、实时同步下主光减半，以及*匹配之前的渲染*均可正常渲染，每帧 1920×1080 约 10–15 秒。渲染视图显示的像素值与文件完全一致（背景 192, 114, 206）；修复前显示为 208, 153, 199 |
 | `mayapy tests/light_types.py`：点光源、聚光灯和区域光，两种距离、三种衰减，对比 Maya Software 与 Blender | 19/19，主体处亮度与 Maya 相差不超过 0.05 |
 | `blender -b --factory-startup --python tests/print_smoke_blender.py` | 15/15：画面加墨线图层与 Freestyle 直接渲染的结果一致、线宽、墨线重复使用、随深度变化的套色错位、纸张、跟随物体移动的网点 |
+| `python3 tests/batch_smoke.py` | 9/9：用命令行渲染真实场景文件：一个场景出错不影响其他场景、图层、继续渲染、清晰的错误信息、场景文件保持不变 |
 | `mayapy tests/limits_smoke.py` | UDIM 贴图、一个网格两种材质、镜像网格（与原网格完全一致）、画面边缘的套色错位、Arnold 灯光（替代节点） |
-| `python3 tests/test_i18n.py` | 全部 383 条界面文字都有中文和西班牙语翻译，`%d`/`%s` 占位符及顺序一致 |
+| `python3 tests/test_i18n.py` | 全部 392 条界面文字都有中文和西班牙语翻译，`%d`/`%s` 占位符及顺序一致 |
 | `mayapy tests/i18n_smoke.py --shots docs/images` | 31/31：用每种语言生成面板和外观编辑器，按钮上没有残留英文；重建后的面板保留帧范围、质量和高级设置；外观编辑器保留未保存的修改 |
 | `mayapy demo/make_video.py` | 用 3 种方式渲染镜头（Maya Software、外壳描边、墨线）并生成演示视频 |
 
@@ -311,7 +320,7 @@ HumanIK 绑定不起作用（关节由绑定驱动），因此变形效果只在
 * **Arnold 灯光**：可以转换区域光和天穹光，但亮度尚未与 Arnold 渲染结果对比。其他 Arnold 灯光以及天穹光的图像不会转换。
 * **相交处的 Freestyle 线条**：几何体互相穿插时（例如脚陷入地面）可能出现多余的线；这类镜头请使用 3D 描边。非常尖的顶端（例如圆锥）会缺少最后几个像素的描边。
 * **视口预览**只是粗略的 rampShader 替代效果，并非 EEVEE 的最终外观。
-* 只在 macOS 上测试过；Windows 和 Linux 的 Blender 路径已经写好，但未经测试。
+* 只在 macOS 上与 Maya 和 Blender 一起使用过。在 Windows 和 Linux 上只运行单元测试。
 
 ## 接下来的计划
 

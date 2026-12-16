@@ -3,6 +3,21 @@
 Versions follow [semantic versioning](https://semver.org). How each round was tested and judged is in
 [docs/ITERATIONS.md](docs/ITERATIONS.md).
 
+## 1.3.0 (2026-12-16): production
+
+**Added**
+- *Continue the last render*: after Cancel or a crash, only the missing frames are rendered.
+- *Save layers for compositing*: colour without ink, ink, distance (EXR) and a flat colour per object, with a list
+  of which colour is which object (`layers/mattes.json`).
+- `toon_bridge/batch.py`: render several scene files from a terminal.
+- *Save a problem report* in the Log window. Every render also writes `render.log`.
+- The unit tests run on GitHub for Windows, Linux and macOS at every push.
+
+**Fixed**
+- A file in `frames/` is now always a finished frame. Before, Cancel could leave one without ink or print effects.
+- Cancel says how many frames are finished, instead of "Blender failed".
+- On Windows and macOS, Blender 5.10 would have counted as older than 5.3.
+
 ## 1.2.0 (2026-12-16): speed and print
 
 **Added**

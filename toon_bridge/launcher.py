@@ -6,7 +6,9 @@ Two ways to run it:
                     Blender renders, with signals for progress and each frame
 """
 import glob
+import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -16,13 +18,19 @@ RENDER_SCRIPT = os.path.join(REPO, "blender", "render.py")
 OPTION_VAR = "toonBridgeBlenderPath"
 
 
+def _version(path):
+    """Version numbers in a path, so that Blender 5.10 counts as newer than 5.3."""
+    return [int(n) for n in re.findall(r"\d+", path)]
+
+
 def _candidates():
     if sys.platform == "darwin":
         yield "/Applications/Blender.app/Contents/MacOS/Blender"
-        for p in sorted(glob.glob("/Applications/Blender*.app/Contents/MacOS/Blender"), reverse=True):
+        for p in sorted(glob.glob("/Applications/Blender*.app/Contents/MacOS/Blender"), key=_version, reverse=True):
             yield p
     elif sys.platform.startswith("win"):
-        for p in sorted(glob.glob(r"C:\Program Files\Blender Foundation\Blender*\blender.exe"), reverse=True):
+        for p in sorted(glob.glob(r"C:\Program Files\Blender Foundation\Blender*\blender.exe"), key=_version,
+                        reverse=True):
             yield p
     which = shutil.which("blender")
     if which:
@@ -52,7 +60,7 @@ def find_blender():
     return None
 
 
-def build_command(shot_json, frame=None, preview=False, blender=None):
+def build_command(shot_json, frame=None, preview=False, blender=None, resume=False):
     blender = blender or find_blender()
     if not blender:
         raise RuntimeError("Blender not found. Set its path in the Toon Bridge panel.")
@@ -61,7 +69,31 @@ def build_command(shot_json, frame=None, preview=False, blender=None):
         cmd += ["--frame", str(int(frame))]
     if preview:
         cmd.append("--preview")
+    if resume:
+        cmd.append("--resume")
     return cmd
+
+
+def unfinished(shot_dir):
+    """(frames done, frames in all) of a render that stopped early, or None.
+
+    Only frames newer than the export count: older ones belong to the render before.
+    """
+    shot = os.path.join(shot_dir, "shot.json")
+    try:
+        with open(shot) as f:
+            data = json.load(f)
+        since = os.path.getmtime(shot)
+        frames = range(int(data["frame_start"]), int(data["frame_end"]) + 1)
+        if not os.path.isfile(os.path.join(shot_dir, data["alembic"])):
+            return None
+    except (OSError, ValueError, KeyError):
+        return None
+    done = 0
+    for n in frames:
+        p = os.path.join(shot_dir, data.get("output", "frames/toon.####.png").replace("####", "%04d" % n))
+        done += os.path.isfile(p) and os.path.getmtime(p) >= since
+    return (done, len(frames)) if 0 < done < len(frames) else None
 
 
 VIDEO_SCRIPT = os.path.join(REPO, "blender", "encode_video.py")
@@ -168,6 +200,7 @@ class BlenderJob(QtCore.QObject):
         self.errors = []     # suspicious log lines, shown to the user
         self.fatal = []      # TOONBRIDGE ERROR lines from render.py
         self.frames = []
+        self.stopped = False
 
     def start(self):
         self.message.emit("$ " + " ".join('"%s"' % c if " " in c else c for c in self.cmd))
@@ -175,6 +208,7 @@ class BlenderJob(QtCore.QObject):
 
     def stop(self):
         if self.proc.state() != QtCore.QProcess.NotRunning:
+            self.stopped = True
             self.proc.kill()
 
     def running(self):
@@ -214,4 +248,6 @@ class BlenderJob(QtCore.QObject):
         from .i18n import tr
         summary = tr("%d frame(s) rendered") % len(self.frames) if ok else \
             tr("Blender failed (exit %s): %s") % (code, (self.fatal or self.errors or [tr("see log")])[-1])
+        if self.stopped:
+            summary = tr("Stopped. %d frame(s) are finished.") % len(self.frames)
         self.finished.emit(ok, summary)

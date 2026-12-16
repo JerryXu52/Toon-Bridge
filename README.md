@@ -126,7 +126,15 @@ In *Advanced settings* of step 3, kept with the scene:
 * **Dots**: *On the picture* is the printed look. *On the surfaces* makes dots and hatching move with the objects.
 * **Paper** adds fibres, and flecks where dark ink missed the paper.
 
-Every render also writes the ink lines alone to `lines/ink.####.png` next to the frames, for compositing.
+* **Save layers for compositing** writes a `layers` folder next to the frames: colour without ink, the ink lines,
+  distance (EXR, in metres) and a flat colour for every object, listed in `mattes.json`.
+
+### When something stops or goes wrong
+
+* After **Cancel**, or if Blender stops, **Continue the last render** makes only the missing frames. It uses the
+  scene as it was when the render started.
+* **Log → Save a problem report…** writes a zip with versions, the scene check, settings, the log and `shot.json`.
+  It holds object and texture names, but no geometry or pictures.
 
 ### Style strength, light level and shared scenes
 
@@ -245,11 +253,15 @@ How every part works, and why: **[docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md)**.
 ## Command line and scripting
 
 ```bash
+mayapy toon_bridge/batch.py shotA.ma shotB.ma --out renders --frames 1-48 --fix     # several scenes, no Maya window
 mayapy tests/run_end_to_end.py --all --pop     # demo: build, check, export, render all frames, verify
 mayapy tests/stress_scenes.py                  # Maya example scenes through the bridge (+ GIFs, video)
 blender -b --factory-startup --python blender/render.py -- path/to/shot.json [--frame 12] [--preview]
 blender -b --python blender/build_library.py -- --sheet docs/images/look_sheet.png   # rebuild looks
 ```
+`batch.py` also takes `--camera`, `--style`, `--preview`, `--layers` and `--resume`. It never saves your scenes, and
+its exit code is 0 only if every scene rendered.
+
 From Python in Maya: `toon_bridge.exporter.export_shot(camera, start, end, folder)` writes
 the shot; `toon_bridge.launcher.build_command(shot_json)` gives the Blender command.
 
@@ -266,14 +278,15 @@ the shot; `toon_bridge.launcher.build_command(shot_json)` gives the Blender comm
 | `blender -b --python tests/graph_roundtrip_blender.py` | every library look, plus a graph with a frame, a reroute and a node group: node tree → JSON → rebuilt → identical JSON |
 | `python3 -m unittest tests.test_graph_model` | node-graph editing rules: unique names, connect replaces, removing a node drops its links |
 | `python3 -m unittest tests.test_lookdefs` | every library look fits the template; old formats convert; save/load round-trips |
-| `mayapy tests/ui_smoke.py`: loads the plug-in and drives the real panel | 35/35: plug-in load/unload, style cards assign looks by name, per-object looks, Fix all, render a frame and a range through the background Blender job, viewer follows the timeline, image plane on the camera, Export MP4 |
+| `mayapy tests/ui_smoke.py`: loads the plug-in and drives the real panel | 40/40: plug-in load/unload, style cards assign looks by name, per-object looks, Fix all, render a frame and a range through the background Blender job, viewer follows the timeline, image plane on the camera, Export MP4 |
 | `mayapy tests/scene_setup_smoke.py` | 19/19: match an earlier render, character + vehicle scene (scale, ground, one light setup), strength per scene and per group, normal light level, line choice and strength survive refresh, save and reopen |
 | `python3 tests/test_styles.py` | looks guessed from names use whole words: `Door_Rear` is not an ear, `Headlight` not a head |
 | Live test in Maya 2026 on a 510-mesh car, through the real panel (2026-12-16, [image](docs/images/vehicle_test.jpg)) | strength 40% and 100%, key light halved with live sync, and *Match an earlier render* all render, about 10–15 s per 1920×1080 frame. Render View shows the file's exact pixel values (background 192, 114, 206); before the fix it showed 208, 153, 199 |
 | `mayapy tests/light_types.py`: point, spot and area lights at two distances and three decay rates, Maya Software vs Blender | 19/19 within 0.05 of Maya's brightness at the subject |
 | `blender -b --factory-startup --python tests/print_smoke_blender.py` | 15/15: the picture plus the ink layer equals Freestyle's own render, line width, ink reused, colour offset by depth, paper, dots that follow a moving object |
+| `python3 tests/batch_smoke.py` | 9/9: the command line on real scene files: a bad scene does not stop the rest, layers, resume, clear errors, scene files unchanged |
 | `mayapy tests/limits_smoke.py` | UDIM tiles, two materials on one mesh, a mirrored mesh (identical to its twin), the colour offset at the frame edge, Arnold lights (stand-in nodes) |
-| `python3 tests/test_i18n.py` | all 383 interface strings translated into Chinese and Spanish, with the same `%d`/`%s` placeholders in the same order |
+| `python3 tests/test_i18n.py` | all 392 interface strings translated into Chinese and Spanish, with the same `%d`/`%s` placeholders in the same order |
 | `mayapy tests/i18n_smoke.py --shots docs/images` | 31/31: panel and Look Editor built in each language with no English left on buttons; a rebuilt panel keeps the frame range, quality and advanced settings; the Look Editor keeps unsaved edits |
 | `mayapy demo/make_video.py` | renders the shot 3 ways (Maya Software, hull, ink) and builds the demo video |
 
@@ -351,7 +364,7 @@ tested on my own skinned demo character.
   (e.g. feet sunk into the ground) can get a stray line; use hull outlines for such shots. Very sharp tips
   (a cone's) lose the last few pixels of their outline.
 * **Viewport preview** is a rough rampShader stand-in, not the EEVEE look.
-* Tested on macOS only; Windows/Linux Blender paths are written but untested.
+* Used with Maya and Blender on macOS only. On Windows and Linux, only the unit tests run.
 
 ## What I'd do next
 

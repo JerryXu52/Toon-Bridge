@@ -49,7 +49,7 @@ check("plug-in loads", cmds.pluginInfo("toonBridge", query=True, loaded=True))
 check("toonBridge command registered", "toonBridge" in (cmds.pluginInfo("toonBridge", query=True, command=True) or []))
 
 import make_presentation_scene as ps  # noqa: E402
-from toon_bridge import looks, styles, ui  # noqa: E402
+from toon_bridge import launcher, looks, styles, ui  # noqa: E402
 
 cam = ps.build()
 panel = ui.ToonBridgePanel()
@@ -158,6 +158,37 @@ check("render a range: 4 frames", res.get("ok") and len(panel.viewer.frames) == 
 
 panel.viewer.show_frame(39)
 check("viewer follows a timeline frame", panel.viewer.current_path().endswith("toon.0039.png"))
+shot_json = os.path.join(out, "shot.json")
+since = os.path.getmtime(shot_json)
+for n in (39, 40):
+    os.remove(os.path.join(out, "frames", "toon.%04d.png" % n))
+kept = os.path.getmtime(os.path.join(out, "frames", "toon.0037.png"))
+panel._show_resume()
+check("an unfinished render offers to continue", not panel.resume_btn.isHidden() and "2 of 4" in panel.resume_btn.text())
+panel.resume()
+res = wait(panel.job)
+check("...and makes only the missing frames", res.get("ok") and os.path.getmtime(shot_json) == since
+      and os.path.getmtime(os.path.join(out, "frames", "toon.0037.png")) == kept
+      and os.path.isfile(os.path.join(out, "frames", "toon.0040.png")) and panel.resume_btn.isHidden())
+panel.resume_btn.setVisible(True)
+for n in range(37, 41):
+    os.utime(os.path.join(out, "frames", "toon.%04d.png" % n), (since - 100, since - 100))
+panel.resume()
+QtCore.QTimer.singleShot(1200, panel.stop)
+res = wait(panel.job)
+check("Cancel says what was finished", not res.get("ok") and res.get("summary", "").startswith("Stopped."))
+panel.resume()
+res = wait(panel.job)
+check("a cancelled render can go on", res.get("ok") and launcher.unfinished(out) is None
+      and not [f for f in os.listdir(out) if f.startswith("unfinished")])
+rep = panel.save_report(os.path.join(out, "report.zip"))
+import zipfile  # noqa: E402
+with zipfile.ZipFile(rep) as z:
+    text = "".join(z.read(n).decode("utf-8") for n in z.namelist())
+    check("problem report: versions, log and shot, without the home folder",
+          {"report.txt", "log.txt", "shot.json"} == set(z.namelist()) and "Blender 5" in text
+          and os.path.expanduser("~") not in text)
+
 ip = panel.show_in_viewport(True)
 check("image plane on the camera, frame-synced", ip and cmds.getAttr(ip + ".useFrameExtension") == 1)
 panel.show_in_viewport(False)

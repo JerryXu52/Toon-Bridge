@@ -75,3 +75,30 @@ there. 1.0.0 did the same.
 
 **Compared with a commercial tool, still missing:** layers for compositing apart from ink, resuming a stopped render,
 several shots from a command line, a report to send when something fails, automatic tests. All for round 3.
+
+## Round 3: production (1.3.0, 2026-12-16)
+
+**Question:** what happens when something goes wrong, or when there are ten shots instead of one?
+
+**Built:** continue a stopped render, layers, batch command line, problem report, automatic tests.
+
+**Found by testing, and fixed before release**
+- Cancel could leave a half-made frame that looked finished, and a continued render would have kept it. Frames are
+  now made under another name and moved into place when they are done.
+- With *Animate on twos*, held frames had no layers, which leaves holes in a compositor's sequence.
+- Blender versions were compared as text, so 5.10 lost to 5.3.
+
+**Tests:** all earlier suites; panel test 40/40 (continue, cancel, continue again, report); `batch_smoke.py` 9/9 on real
+scene files (a missing file does not stop the rest, the scene file stays byte-identical, resume, error messages);
+`test_tools.py`; the car renders like 1.0.0.
+
+**Compared with a commercial tool, still missing**
+1. **Windows and Linux with a real Maya and Blender.** Only the unit tests run there.
+2. **Arnold light brightness** has not been compared with an Arnold render.
+3. **A second pair of hands.** All testing was done on one computer, on the author's scenes and Maya's examples.
+4. **An installer and update notice.** Installing means downloading a folder and dragging a file into Maya.
+5. **Inner lines an artist can draw**, and faster ink. Freestyle is still about 60% of a frame on a big scene.
+6. **Memory and time on very large scenes.** The largest tested has 538 objects and 256,000 triangles. The panel was
+   also timed with 2,000 simple objects (2.4 s to refresh).
+
+1 to 3 need other computers, software or people, so they cannot be closed by another round here.

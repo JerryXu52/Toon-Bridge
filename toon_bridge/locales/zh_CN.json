@@ -381,5 +381,14 @@
   "On the surfaces: dots and hatching move and turn with the objects": "在物体表面上：网点和排线会随物体移动和转动",
   "Dots": "网点",
   "Paper": "纸张",
-  "Paper fibres, and small flecks where dark ink missed the paper": "纸张纤维，以及深色油墨未覆盖纸面处的小白点"
+  "Paper fibres, and small flecks where dark ink missed the paper": "纸张纤维，以及深色油墨未覆盖纸面处的小白点",
+  "Save layers for compositing": "保存合成用图层",
+  "In a layers folder next to the frames: colour without ink, the ink lines, distance (EXR),\nand a flat colour for every object to select it by.": "保存在帧旁边的 layers 文件夹中：不含墨线的颜色、墨线、距离（EXR），\n以及每个物体用于选取的纯色。",
+  "Render the frames that are missing, from the scene as it was when the render started.\nTo include later changes, render again.": "渲染缺少的帧，使用渲染开始时的场景。\n要包含之后的修改，请重新渲染。",
+  "Continue the last render (%d of %d frames done)": "继续上次渲染（已完成 %d / %d 帧）",
+  "Stopped. %d frame(s) are finished.": "已停止。已完成 %d 帧。",
+  "Save a problem report…": "保存问题报告…",
+  "A zip with versions, the scene check, settings, this log and shot.json.\nIt holds object and texture names, but no geometry or pictures.": "包含版本、场景检查、设置、此日志和 shot.json 的 zip 文件。\n其中有物体和贴图的名称，但没有几何体或图片。",
+  "The report could not be saved: %s": "无法保存报告：%s",
+  "Report saved: %s": "报告已保存：%s"
 }

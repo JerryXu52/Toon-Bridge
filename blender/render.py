@@ -17,6 +17,7 @@ can be opened in Blender to inspect or tweak.
 import json
 import math
 import os
+import shutil
 import sys
 import time
 
@@ -45,9 +46,9 @@ def say(*parts):
 def parse_args():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     if not argv:
-        raise SystemExit("usage: render.py -- shot.json [--frame N] [--preview]")
+        raise SystemExit("usage: render.py -- shot.json [--frame N] [--preview] [--resume]")
     args = {"shot": os.path.abspath(argv[0]), "frame": None, "preview": "--preview" in argv,
-            "no_render": "--no-render" in argv}
+            "no_render": "--no-render" in argv, "resume": "--resume" in argv}
     if "--frame" in argv:
         args["frame"] = int(argv[argv.index("--frame") + 1])
     return args
@@ -644,7 +645,7 @@ def ink_key(shot, args):
     part = {k: v for k, v in shot.items() if k not in ("lights", "lights_updated", "exported", "maya_scene")}
     part["settings"] = {k: v for k, v in shot.get("settings", {}).items() if k not in (
         "background", "ambient", "light_ref", "samples", "misregister_px", "offset_by_depth", "paper", "dots_on",
-        "on_twos", "transparent")}
+        "on_twos", "transparent", "layers")}
     files = [os.path.join(os.path.dirname(args["shot"]), shot["alembic"])]
     files.append(shot.get("looks_file") or os.path.join(HERE, "looks.json"))
     stamps = [(os.path.getsize(p), os.path.getmtime(p)) for p in files if os.path.isfile(p)]
@@ -653,6 +654,7 @@ def ink_key(shot, args):
 
 
 INK_VERSION = 1
+LAYER_FILES = ("colour.%04d.png", "ink.%04d.png", "mattes.%04d.png", "distance.%04d.exr")
 
 
 def subject_depth(scene):
@@ -686,6 +688,13 @@ def main():
         shot = json.load(f)
     shot_dir = os.path.dirname(args["shot"])
     st = shot.get("settings", {})
+    state = os.path.join(shot_dir, "render.json")       # a resumed render keeps the quality it started with
+    if args["resume"] and os.path.isfile(state):
+        with open(state) as f:
+            args["preview"] = json.load(f).get("preview", False)
+    elif not args["no_render"]:
+        with open(state, "w") as f:
+            json.dump({"preview": args["preview"]}, f)
     looks = load_looks(shot.get("looks_file") or None)
 
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -750,29 +759,53 @@ def main():
     on_twos = st.get("on_twos", False) and len(frames) > 1
     by_depth = bool(shift and st.get("offset_by_depth"))
     grain = max(0.0, min(1.0, float(st.get("paper", 0)))) * min(1.0, strength)
+    layers = os.path.join(shot_dir, "layers") if st.get("layers") else None
+    if layers:
+        os.makedirs(layers, exist_ok=True)
+        with open(os.path.join(layers, "mattes.json"), "w") as fh:
+            json.dump(finish.matte_colours(scene.objects), fh, indent=1)
+    exported = os.path.getmtime(args["shot"])
     last = None
     for i, f in enumerate(frames):
         path = pattern.replace("####", "%04d" % f)
+        # frames are made under another name, so a file in frames/ is always a finished frame
+        part = os.path.join(shot_dir, "unfinished.%04d.png" % f)
+        if args["resume"] and os.path.isfile(path) and os.path.getmtime(path) >= exported:
+            last = path
+            say("FRAME", f, i + 1, len(frames), path)
+            continue
         if on_twos and (f - frames[0]) % 2 == 1 and last:
             # animate "on twos": hold the previous drawing for a second frame
-            import shutil
-            shutil.copyfile(last, path)
+            shutil.copyfile(last, part)
+            for name in LAYER_FILES if layers else ():           # held frames have layers too: no gaps
+                held = os.path.join(layers, name % (f - 1))
+                if os.path.isfile(held):
+                    shutil.copyfile(held, os.path.join(layers, name % f))
+            os.replace(part, path)
             say("FRAME", f, i + 1, len(frames), path)
             continue
         scene.frame_set(f)
         if baker:
             baker.bake()
-        scene.render.filepath = path
+        scene.render.filepath = part
         bpy.ops.render.render(write_still=True)
+        if layers:
+            shutil.copyfile(part, os.path.join(layers, "colour.%04d.png" % f))
+            finish.matte_pass(scene, bpy.context.view_layer, os.path.join(layers, "mattes.%04d.png" % f))
         lines = None
         if ink:
             say("INK", f, "reused" if ink.cached(f) else "drawn")
             lines = ink.get(f)
+            if layers:
+                shutil.copyfile(ink.path(f), os.path.join(layers, "ink.%04d.png" % f))
         far = focus = None
+        if layers or by_depth:
+            far = finish.distance_pass(scene, bpy.context.view_layer,
+                                       os.path.join(layers or shot_dir, "distance.%04d.exr" % f), keep=bool(layers))
         if by_depth:
-            far = finish.distance_pass(scene, bpy.context.view_layer, path + ".distance.exr")
             focus = shot["camera"]["frames"].get(str(f), {}).get("focus", 0) * convert.CM_TO_M or subject_depth(scene)
-        finish.finish(path, lines, shift, far, focus, grain, alpha=st.get("transparent", False))
+        finish.finish(part, lines, shift, far if by_depth else None, focus, grain, alpha=st.get("transparent", False))
+        os.replace(part, path)
         last = path
         say("FRAME", f, i + 1, len(frames), path)
     say("DONE", "%.1fs" % (time.time() - t0))

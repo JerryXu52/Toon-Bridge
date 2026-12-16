@@ -60,6 +60,7 @@ DEFAULT_SETTINGS = {
     "offset_by_depth": False,    # the offset is zero at the focus and grows with distance from it
     "paper": 0.0,                # 0..1: paper fibres and flecks
     "dots_on": "screen",         # dots and hatching stay on the "screen" (print) or on the "surface"
+    "layers": False,             # also write colour, distance and object mattes for compositing
     "reference_height": 0,       # image height the pixel sizes are meant for; 0 = use them as they are
     "style_strength": 1.0,       # 1 = the full style, 0 = plain two-tone cel (toon_materials.apply_strength)
     "on_twos": False,            # pop art: hold each rendered frame for two frames
