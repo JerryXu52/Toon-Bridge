@@ -16,6 +16,7 @@ import bpy
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 sys.path[:0] = [HERE, REPO]
+import finish  # noqa: E402
 import toon_materials as tm  # noqa: E402
 from toon_bridge import styles  # noqa: E402
 
@@ -73,5 +74,5 @@ for key in styles.ORDER:
     sc.render.filepath = out
     bpy.ops.render.render(write_still=True)
     if st["settings"].get("misregister_px"):
-        tm.misregister(out, 2)
+        finish.finish(out, offset=2)
     print("TOONBRIDGE THUMB", out, flush=True)

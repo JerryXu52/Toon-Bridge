@@ -18,7 +18,7 @@ from . import exporter, looks, styles
 RIG = "toonRecipe_LGT_GRP"          # the light rig a recipe builds (rebuilt, never duplicated)
 LIGHT_NODES = {"directional": "directionalLight", "ambient": "ambientLight", "point": "pointLight",
                "spot": "spotLight", "area": "areaLight"}
-PRINT_KEYS = ("outlines", "outline_scale", "line_mode", "line_px", "line_color", "misregister_px", "reference_height", "style_strength",
+PRINT_KEYS = ("outlines", "outline_scale", "line_mode", "line_px", "line_color", "misregister_px", "offset_by_depth", "paper", "dots_on", "reference_height", "style_strength",
               "on_twos", "transparent")
 
 

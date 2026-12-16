@@ -108,6 +108,16 @@
 
 <br clear="right">
 
+### 印刷效果
+
+位于第 3 步的“高级设置”中，并随场景保存：
+
+* **套色错位**会移动红色和蓝色色版。**错位随深度增加**会让主体保持清晰，并让更近或更远的部分分离成色版。开启景深时，以摄影机的焦点距离为清晰位置。
+* **网点**：“在画面上”是印刷效果；“在物体表面上”会让网点和排线跟随物体移动。
+* **纸张**会添加纤维纹理，以及深色油墨未覆盖纸面处的小白点。
+
+每次渲染还会把墨线单独写入帧文件夹旁边的 `lines/ink.####.png`，方便合成。
+
 ### 风格强度、光照亮度与共用场景
 
 - **风格强度**（第 1 步）：100% 为完整风格，0% 为简洁的双色调赛璐璐。它会同时减弱网点、排线、边缘光、颜色错位和阴影色调。*所选物体的风格强度*可以为选中的物体或整个组单独设置，并与场景的数值相乘。
@@ -235,13 +245,14 @@ blender -b --python blender/build_library.py -- --sheet docs/images/look_sheet.p
 | `blender -b --python tests/graph_roundtrip_blender.py` | 库中每个外观，以及一个包含框、转接点和节点组的节点图：节点树 → JSON → 重建 → 得到完全相同的 JSON |
 | `python3 -m unittest tests.test_graph_model` | 节点图编辑规则：名称唯一、新连接替换旧连接、删除节点时同时删除连线 |
 | `python3 -m unittest tests.test_lookdefs` | 库中每个外观都符合模板；旧格式可以转换；保存后再读取，内容一致 |
-| `mayapy tests/ui_smoke.py`：加载插件并操作真实面板 | 32/32：加载/卸载插件、风格卡片按名称指定外观、单独设置物体外观、全部修复、通过后台 Blender 渲染单帧和范围、查看器跟随时间轴、摄影机图像平面、导出 MP4 |
+| `mayapy tests/ui_smoke.py`：加载插件并操作真实面板 | 35/35：加载/卸载插件、风格卡片按名称指定外观、单独设置物体外观、全部修复、通过后台 Blender 渲染单帧和范围、查看器跟随时间轴、摄影机图像平面、导出 MP4 |
 | `mayapy tests/scene_setup_smoke.py` | 19/19：匹配之前的渲染、角色 + 载具场景（比例、地面、一套灯光）、场景和组的风格强度、标准光照；线条选项和强度在刷新、保存和重新打开后保持不变 |
 | `python3 tests/test_styles.py` | 按完整单词从名称推断外观：`Door_Rear` 不会被当成耳朵（ear），`Headlight` 不会被当成头（head） |
 | 在 Maya 2026 中通过真实面板对一辆 510 个网格的汽车进行现场测试（2026-12-16，[图片](docs/images/vehicle_test.jpg)） | 强度 40% 和 100%、实时同步下主光减半，以及*匹配之前的渲染*均可正常渲染，每帧 1920×1080 约 10–15 秒。渲染视图显示的像素值与文件完全一致（背景 192, 114, 206）；修复前显示为 208, 153, 199 |
 | `mayapy tests/light_types.py`：点光源、聚光灯和区域光，两种距离、三种衰减，对比 Maya Software 与 Blender | 19/19，主体处亮度与 Maya 相差不超过 0.05 |
+| `blender -b --factory-startup --python tests/print_smoke_blender.py` | 15/15：画面加墨线图层与 Freestyle 直接渲染的结果一致、线宽、墨线重复使用、随深度变化的套色错位、纸张、跟随物体移动的网点 |
 | `mayapy tests/limits_smoke.py` | UDIM 贴图、一个网格两种材质、镜像网格（与原网格完全一致）、画面边缘的套色错位、Arnold 灯光（替代节点） |
-| `python3 tests/test_i18n.py` | 全部 375 条界面文字都有中文和西班牙语翻译，`%d`/`%s` 占位符及顺序一致 |
+| `python3 tests/test_i18n.py` | 全部 383 条界面文字都有中文和西班牙语翻译，`%d`/`%s` 占位符及顺序一致 |
 | `mayapy tests/i18n_smoke.py --shots docs/images` | 31/31：用每种语言生成面板和外观编辑器，按钮上没有残留英文；重建后的面板保留帧范围、质量和高级设置；外观编辑器保留未保存的修改 |
 | `mayapy demo/make_video.py` | 用 3 种方式渲染镜头（Maya Software、外壳描边、墨线）并生成演示视频 |
 
@@ -295,20 +306,18 @@ HumanIK 绑定不起作用（关节由绑定驱动），因此变形效果只在
 ## 目前的不足
 
 * **贴图**：只使用颜色贴图（不使用凹凸、法线或不透明度贴图）。
-* **半调网点固定在屏幕上**：摄影机移动时，网点不会附着在物体表面（这正是印刷效果，但有些镜头可能需要物体空间的网点）。
+* **物体表面上的网点**按第一帧的形状平铺在每个面上，因此在圆形物体上，图案改变方向的地方可能出现接缝。
 * **非二次衰减的灯光**在主体处与 Maya 一致；离灯光近得多或远得多的地方会有差异，因为 Blender 的灯光总是随距离衰减。
 * **Arnold 灯光**：可以转换区域光和天穹光，但亮度尚未与 Arnold 渲染结果对比。其他 Arnold 灯光以及天穹光的图像不会转换。
-* **相交处的 Freestyle 线条**：几何体互相穿插时（例如脚陷入地面）可能出现多余的线；这类镜头请使用 3D 描边。
+* **相交处的 Freestyle 线条**：几何体互相穿插时（例如脚陷入地面）可能出现多余的线；这类镜头请使用 3D 描边。非常尖的顶端（例如圆锥）会缺少最后几个像素的描边。
 * **视口预览**只是粗略的 rampShader 替代效果，并非 EEVEE 的最终外观。
 * 只在 macOS 上测试过；Windows 和 Linux 的 Blender 路径已经写好，但未经测试。
 
 ## 接下来的计划
 
-* **进一步强化漫画风格**：随深度增加的颜色错位（失焦区域分离成色版，而不是模糊）、沿形体走向的排线、
-  手绘内部墨线，以及纸张和印刷纹理。
-
-1. **实时连接**：让一个 Blender 作为服务器常驻运行，拖动时间轴时能在一秒内重新渲染。
-2. **Line Art 描边**，作为另一种描边样式（折痕、相交线）。
+* **手绘内部墨线**：画在模型上，并随模型保存。
+* **Line Art 描边**，作为另一种描边样式（折痕、相交线）。
+* **更快的墨线**：在大型场景中，Freestyle 约占每帧时间的 60%。（之前的想法是让 Blender 常驻运行；实测表明只能节省约一秒。）
 
 每一轮的改进与测试结果：[docs/ITERATIONS.md](docs/ITERATIONS.md)。版本变更：[CHANGELOG.md](CHANGELOG.md)。（均为英文）
 
@@ -320,7 +329,7 @@ toon_bridge/   Maya 包：ui.py（面板）、look_editor.py（外观编辑器�
                graph_model.py、node_catalog.json、lookdefs.py（外观模板）、menu.py、styles.py、looks.py、
                preflight.py、scene_setup.py、exporter.py、launcher.py、convert.py、icons/、
                i18n.py + locales/（简体中文和西班牙语界面文字）
-blender/       render.py、toon_materials.py、build_library.py、looks.json、look_library.blend、
+blender/       render.py、finish.py（墨线、色版、纸张）、toon_materials.py、build_library.py、looks.json、look_library.blend、
                encode_video.py（MP4）、style_thumbs.py（风格卡片图片）、preview_look.py、
                node_graph.py（节点树 <-> JSON）、graph_sync.py、preview_scene.py、make_node_catalog.py
 demo/          make_demo_scene.py、toon_demo.ma、make_video.py、

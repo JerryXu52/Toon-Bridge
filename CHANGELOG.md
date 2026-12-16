@@ -3,6 +3,21 @@
 Versions follow [semantic versioning](https://semver.org). How each round was tested and judged is in
 [docs/ITERATIONS.md](docs/ITERATIONS.md).
 
+## 1.2.0 (2026-12-16): speed and print
+
+**Added**
+- Ink lines are drawn as their own layer (`lines/ink.####.png` next to the frames, ready for compositing) and used
+  again when only lights change: 2.8 s instead of 10 s on a 538-object car at 2560x1440.
+- *Dots: On the surfaces*: dots and hatching move, turn and bend with the objects.
+- *Offset grows with depth*: no colour offset at the subject, more in front of it and behind it.
+- *Paper*: fibres, and flecks where dark ink missed the paper.
+
+**Fixed**
+- Quick preview drew ink lines at about half the weight of the final render.
+
+**Faster**
+- The object list fills about 20-30% faster.
+
 ## 1.1.0 (2026-12-16): accuracy
 
 **Added**

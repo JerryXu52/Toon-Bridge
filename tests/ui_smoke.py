@@ -124,6 +124,30 @@ png = os.path.join(out, "current_frame", "frames", "toon.0040.png")
 check("render this frame", started and res.get("ok") and os.path.isfile(png))
 check("frame shown in the viewer", panel.viewer.current_path() == png)
 
+light = cmds.ls(type="directionalLight")[0]
+cmds.setAttr(light + ".intensity", cmds.getAttr(light + ".intensity") * .4)
+before = os.path.getmtime(png)
+panel._log_lines = []
+started = panel.live_render()
+res = wait(panel.job)
+check("a light change re-renders with the same ink lines", started and res.get("ok") and
+      os.path.getmtime(png) > before and any("INK 40 reused" in x for x in panel._log_lines))
+cmds.setAttr(light + ".intensity", cmds.getAttr(light + ".intensity") / .4)
+
+panel.depth_chk.setChecked(True)
+panel.dots_combo.setCurrentIndex(panel.dots_combo.findData("surface"))
+panel.paper_spin.setValue(40)
+panel._show_style(panel.style_key)
+panel._show_recipe()
+st = panel.settings()
+check("print choices are kept in the scene", (st["offset_by_depth"], st["dots_on"], st["paper"]) == (True, "surface", .4))
+panel.render(current_only=True, ask=False)
+res = wait(panel.job)
+check("render with depth offset, surface dots and paper", res.get("ok"))
+panel.depth_chk.setChecked(False)
+panel.dots_combo.setCurrentIndex(0)
+panel.paper_spin.setValue(0)
+
 panel.range_group.button(2).setChecked(True)
 panel.start_spin.setValue(37)
 panel.end_spin.setValue(40)

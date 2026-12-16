@@ -57,6 +57,9 @@ DEFAULT_SETTINGS = {
     "line_px": 3.2,
     "line_color": [0.05, 0.03, 0.07],
     "misregister_px": 0,         # pop art: offset red/blue print plates by N pixels
+    "offset_by_depth": False,    # the offset is zero at the focus and grows with distance from it
+    "paper": 0.0,                # 0..1: paper fibres and flecks
+    "dots_on": "screen",         # dots and hatching stay on the "screen" (print) or on the "surface"
     "reference_height": 0,       # image height the pixel sizes are meant for; 0 = use them as they are
     "style_strength": 1.0,       # 1 = the full style, 0 = plain two-tone cel (toon_materials.apply_strength)
     "on_twos": False,            # pop art: hold each rendered frame for two frames
@@ -124,6 +127,8 @@ def camera_data(cam, frames):
             "matrix": cmds.getAttr(cam + ".worldMatrix[0]", time=f),
             "focal": cmds.getAttr(shape + ".focalLength", time=f),
         }
+        if cmds.getAttr(shape + ".depthOfField", time=f):          # where the colour offset is zero
+            data["frames"][str(f)]["focus"] = cmds.getAttr(shape + ".focusDistance", time=f)
     return data
 
 

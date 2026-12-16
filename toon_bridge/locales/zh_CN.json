@@ -373,5 +373,13 @@
   "Texture steps": "贴图色阶数",
   "Photo textures print in this many steps per colour channel. 0 keeps the photo.": "照片贴图的每个颜色通道按此色阶数印刷。0 表示保留原照片。",
   "The faces with this material. Its look applies on every mesh that mixes materials.": "使用此材质的面。该外观会应用于所有混用多种材质的网格。",
-  "— the object's look —": "— 使用物体的外观 —"
+  "— the object's look —": "— 使用物体的外观 —",
+  "Offset grows with depth": "错位随深度增加",
+  "No offset at the subject, more in front of it and behind it, like a lens going out of focus.\nWith Depth of Field on, the camera's Focus Distance sets where it is sharp.": "主体处没有错位，主体前后逐渐增大，就像镜头失焦。\n开启景深时，以摄影机的焦点距离为清晰位置。",
+  "On the picture (print)": "在画面上（印刷）",
+  "On the surfaces": "在物体表面上",
+  "On the surfaces: dots and hatching move and turn with the objects": "在物体表面上：网点和排线会随物体移动和转动",
+  "Dots": "网点",
+  "Paper": "纸张",
+  "Paper fibres, and small flecks where dark ink missed the paper": "纸张纤维，以及深色油墨未覆盖纸面处的小白点"
 }

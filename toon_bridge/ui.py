@@ -121,7 +121,18 @@ def _style_icon(key, w=176, h=100):
     return QtGui.QIcon(pm.scaled(w, h, QtCore.Qt.KeepAspectRatioByExpanding, QtCore.Qt.SmoothTransformation))
 
 
-def _swatch(look, size=14):
+_swatches = {}
+
+
+def _swatch(look):
+    """Icon of a look's colours. Kept, because every row of the object list shows every look."""
+    key = repr((look.get("base_color"), look.get("bands")))
+    if key not in _swatches:
+        _swatches[key] = _draw_swatch(look)
+    return _swatches[key]
+
+
+def _draw_swatch(look, size=14):
     pm = QtGui.QPixmap(size, size)
     pm.fill(QtCore.Qt.transparent)
     p = QtGui.QPainter(pm)
@@ -404,6 +415,7 @@ class ToonBridgePanel(MayaQWidgetDockableMixin, QtWidgets.QWidget):
                 "end": self.end_spin.value(), "quality": self.quality_group.checkedId(),
                 "line": self.line_combo.currentData(), "outline": self.outline_spin.value(),
                 "misreg": self.misreg_spin.value(), "twos": self.twos_chk.isChecked(),
+                "print": {k: self.settings()[k] for k in ("offset_by_depth", "dots_on", "paper")},
                 "transparent": self.transp_chk.isChecked(), "sel_only": self.sel_only_chk.isChecked(),
                 "out": self.out_edit.text(), "advanced": self.adv_btn.isChecked(),
                 "preview": self.preview_chk.isChecked(), "follow": self.follow_chk.isChecked(),
@@ -419,6 +431,7 @@ class ToonBridgePanel(MayaQWidgetDockableMixin, QtWidgets.QWidget):
         self.outline_spin.setValue(st["outline"])
         self.misreg_spin.setValue(st["misreg"])
         self.twos_chk.setChecked(st["twos"])
+        self._fill_print(st["print"])
         self.transp_chk.setChecked(st["transparent"])
         self.sel_only_chk.setChecked(st["sel_only"])
         self.adv_btn.setChecked(st["advanced"])
@@ -650,6 +663,12 @@ class ToonBridgePanel(MayaQWidgetDockableMixin, QtWidgets.QWidget):
         self.misreg_spin.setValue(s.get("misregister_px", 0))
         self.twos_chk.setChecked(s.get("on_twos", False))
         self.transp_chk.setChecked(s.get("transparent", False))
+        self._fill_print(s)
+
+    def _fill_print(self, s):
+        self.depth_chk.setChecked(bool(s.get("offset_by_depth")))
+        self.dots_combo.setCurrentIndex(max(0, self.dots_combo.findData(s.get("dots_on", "screen"))))
+        self.paper_spin.setValue(int(round(100 * s.get("paper", 0))))
 
     def match_render(self, shot_json=None):
         """Make this scene render like an earlier one. Looks on objects are not changed."""
@@ -1028,6 +1047,21 @@ class ToonBridgePanel(MayaQWidgetDockableMixin, QtWidgets.QWidget):
         self.misreg_spin.setRange(0, 12)
         self.misreg_spin.setSuffix(" px")
         af.addRow(tr("Colour offset"), self.misreg_spin)
+        self.depth_chk = QtWidgets.QCheckBox(tr("Offset grows with depth"))
+        self.depth_chk.setToolTip(tr("No offset at the subject, more in front of it and behind it, like a lens going out of focus.\n"
+                                     "With Depth of Field on, the camera's Focus Distance sets where it is sharp."))
+        af.addRow("", self.depth_chk)
+        self.dots_combo = Combo()
+        self.dots_combo.addItem(tr("On the picture (print)"), "screen")
+        self.dots_combo.addItem(tr("On the surfaces"), "surface")
+        self.dots_combo.setToolTip(tr("On the surfaces: dots and hatching move and turn with the objects"))
+        af.addRow(tr("Dots"), self.dots_combo)
+        self.paper_spin = SpinBox()
+        self.paper_spin.setRange(0, 100)
+        self.paper_spin.setSingleStep(10)
+        self.paper_spin.setSuffix(" %")
+        self.paper_spin.setToolTip(tr("Paper fibres, and small flecks where dark ink missed the paper"))
+        af.addRow(tr("Paper"), self.paper_spin)
         self.twos_chk = QtWidgets.QCheckBox(tr("Animate on twos"))
         self.twos_chk.setToolTip(tr("Hold each rendered drawing for two frames, like hand-drawn animation"))
         af.addRow("", self.twos_chk)
@@ -1040,6 +1074,9 @@ class ToonBridgePanel(MayaQWidgetDockableMixin, QtWidgets.QWidget):
         self.line_combo.currentIndexChanged.connect(self._save_lines)
         self.outline_spin.valueChanged.connect(self._save_lines)
         self.misreg_spin.valueChanged.connect(self._save_lines)
+        self.depth_chk.toggled.connect(self._save_lines)
+        self.dots_combo.currentIndexChanged.connect(self._save_lines)
+        self.paper_spin.valueChanged.connect(self._save_lines)
         self.twos_chk.toggled.connect(self._save_lines)
         self.transp_chk.toggled.connect(self._save_lines)
         self.sel_only_chk = QtWidgets.QCheckBox(tr("Only selected objects"))
@@ -1087,6 +1124,9 @@ class ToonBridgePanel(MayaQWidgetDockableMixin, QtWidgets.QWidget):
             "outline_scale": max(self.outline_spin.value(), 0.01),
             "line_mode": self.line_combo.currentData(),
             "misregister_px": self.misreg_spin.value(),
+            "offset_by_depth": self.depth_chk.isChecked(),
+            "dots_on": self.dots_combo.currentData(),
+            "paper": self.paper_spin.value() / 100.0,
             "on_twos": self.twos_chk.isChecked(),
             "transparent": self.transp_chk.isChecked(),
         }

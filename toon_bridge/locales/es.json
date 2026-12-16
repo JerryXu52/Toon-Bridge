@@ -373,5 +373,13 @@
   "Texture steps": "Pasos de textura",
   "Photo textures print in this many steps per colour channel. 0 keeps the photo.": "Las texturas fotográficas se imprimen con este número de pasos por canal de color. 0 conserva la foto.",
   "The faces with this material. Its look applies on every mesh that mixes materials.": "Las caras con este material. Su look se aplica en todas las mallas que mezclan materiales.",
-  "— the object's look —": "— el look del objeto —"
+  "— the object's look —": "— el look del objeto —",
+  "Offset grows with depth": "El desfase crece con la profundidad",
+  "No offset at the subject, more in front of it and behind it, like a lens going out of focus.\nWith Depth of Field on, the camera's Focus Distance sets where it is sharp.": "Sin desfase en el sujeto, más por delante y por detrás, como una lente que se desenfoca.\nCon la profundidad de campo activada, la distancia de enfoque de la cámara marca la zona nítida.",
+  "On the picture (print)": "En la imagen (impresión)",
+  "On the surfaces": "En las superficies",
+  "On the surfaces: dots and hatching move and turn with the objects": "En las superficies: los puntos y el rayado se mueven y giran con los objetos",
+  "Dots": "Puntos",
+  "Paper": "Papel",
+  "Paper fibres, and small flecks where dark ink missed the paper": "Fibras de papel y pequeñas motas donde la tinta oscura no llegó al papel"
 }

@@ -572,7 +572,7 @@ def setup_ink_lines(scene, view_layer, color=(0.07, 0.05, 0.09), outer_px=2.6, i
         st = ls.linestyle
         st.name = "Toon_" + name
         st.color = color
-        st.thickness = px * scene.render.resolution_percentage / 100.0
+        st.thickness = px                  # Freestyle itself scales this by resolution_percentage
         st.thickness_position = "CENTER"
         st.caps = "ROUND"
         st.use_chaining = True
@@ -608,28 +608,58 @@ def set_aspect(aspect):
             m.node_tree.nodes["TB_Aspect"].outputs[0].default_value = aspect
 
 
-def misregister(path, px):
-    """Offset red right/down and blue left/up by `px`: the off-register look of cheap print."""
+STICK_ATTR = "tb_stick"
+
+
+def stick_to_surface(per_height):
+    """Attach dots and hatching to the surfaces instead of the screen.
+
+    Every face gets flat print coordinates from its position at the first frame, seen along the axis it
+    faces most, so the pattern moves, turns and bends with the object. `per_height` is the height in
+    Blender units that the camera sees at the subject: dots there are as big as screen dots.
+    """
     import numpy as np
-    img = bpy.data.images.load(path, check_existing=False)
-    w, h = img.size
-    a = np.empty(w * h * 4, dtype=np.float32)
-    img.pixels.foreach_get(a)
-    a = a.reshape(h, w, 4)
-    out = a.copy()
+    for ob in bpy.context.scene.objects:
+        if ob.type != "MESH" or not ob.data.polygons:
+            continue
+        me = ob.data
+        pos = np.empty(len(me.vertices) * 3, np.float32)
+        me.vertices.foreach_get("co", pos)
+        m = np.array(ob.matrix_world)
+        pos = pos.reshape(-1, 3) @ m[:3, :3].T + m[:3, 3]
+        nrm = np.empty(len(me.polygons) * 3, np.float32)
+        me.polygons.foreach_get("normal", nrm)
+        nrm = np.abs(nrm.reshape(-1, 3) @ np.linalg.pinv(m[:3, :3] + np.eye(3) * 1e-9))
+        totals = np.empty(len(me.polygons), np.int32)
+        me.polygons.foreach_get("loop_total", totals)
+        verts = np.empty(len(me.loops), np.int32)
+        me.loops.foreach_get("vertex_index", verts)
+        axis = np.repeat(nrm.argmax(1), totals)                 # polygons own their loops in order
+        p = pos[verts]
+        uv = np.zeros((len(verts), 3), np.float32)
+        uv[:, 0] = np.where(axis == 0, p[:, 1], p[:, 0])         # seen from the side: depth across
+        uv[:, 1] = np.where(axis == 2, p[:, 1], p[:, 2])         # seen from above: depth up
+        at = me.attributes.get(STICK_ATTR) or me.attributes.new(STICK_ATTR, "FLOAT_VECTOR", "CORNER")
+        at.data.foreach_set("vector", (uv / per_height).ravel())
 
-    def shift(ch, dx, dy):
-        """Shift one plate by (dx, dy) pixels; the edges repeat instead of wrapping around,
-        so an object touching the bottom of the frame does not show up at the top."""
-        p = abs(dx) + abs(dy)
-        padded = np.pad(ch, p, mode="edge")
-        return padded[p - dy:p - dy + h, p - dx:p - dx + w]
-
-    # same offsets as before: red right/down, blue left/up
-    out[:, :, 0] = shift(a[:, :, 0], px, -px)
-    out[:, :, 2] = shift(a[:, :, 2], -px, px)
-    img.pixels.foreach_set(out.ravel())
-    img.filepath_raw = path
-    img.file_format = "PNG"
-    img.save()
-    bpy.data.images.remove(img)
+    def trees(tree):
+        yield tree
+        for n in tree.nodes:
+            if n.type == "GROUP" and n.node_tree:
+                yield from trees(n.node_tree)
+    for mat in bpy.data.materials:
+        if not mat.node_tree:
+            continue
+        for tree in trees(mat.node_tree):
+            nodes, links = tree.nodes, tree.links
+            for tc in [n for n in nodes if n.type == "TEX_COORD" and n.outputs["Window"].is_linked]:
+                at = nodes.new("ShaderNodeAttribute")
+                at.name, at.attribute_name, at.location = "TB Stick", STICK_ATTR, tc.location
+                # the graph multiplies X by the picture's aspect; surface coordinates are already square
+                div = nodes.new("ShaderNodeVectorMath")
+                div.name, div.operation, div.location = "TB Stick aspect", "DIVIDE", tc.location
+                div.inputs[1].default_value = (nodes["TB_Aspect"].outputs[0].default_value
+                                               if "TB_Aspect" in nodes else 1.0, 1, 1)
+                links.new(at.outputs["Vector"], div.inputs[0])
+                for link in list(tc.outputs["Window"].links):
+                    links.new(div.outputs[0], link.to_socket)

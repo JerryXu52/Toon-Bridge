@@ -27,6 +27,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 sys.path.insert(0, REPO)
+import finish  # noqa: E402
 import node_graph  # noqa: E402
 import toon_materials as tm  # noqa: E402
 from toon_bridge import convert, lookdefs  # noqa: E402
@@ -637,6 +638,47 @@ class DeformBaker(object):
         bpy.context.view_layer.update()
 
 
+def ink_key(shot, args):
+    """Changes whenever the ink lines could: everything in the shot but the lights and the print effects."""
+    import hashlib
+    part = {k: v for k, v in shot.items() if k not in ("lights", "lights_updated", "exported", "maya_scene")}
+    part["settings"] = {k: v for k, v in shot.get("settings", {}).items() if k not in (
+        "background", "ambient", "light_ref", "samples", "misregister_px", "offset_by_depth", "paper", "dots_on",
+        "on_twos", "transparent")}
+    files = [os.path.join(os.path.dirname(args["shot"]), shot["alembic"])]
+    files.append(shot.get("looks_file") or os.path.join(HERE, "looks.json"))
+    stamps = [(os.path.getsize(p), os.path.getmtime(p)) for p in files if os.path.isfile(p)]
+    text = json.dumps([INK_VERSION, part, stamps, args["preview"]], sort_keys=True)
+    return hashlib.md5(text.encode("utf-8")).hexdigest()
+
+
+INK_VERSION = 1
+
+
+def subject_depth(scene):
+    """Distance from the camera to the subject: the median over meshes whose middle is in the picture."""
+    from bpy_extras.object_utils import world_to_camera_view
+    from mathutils import Vector
+    cam, inside, every = scene.camera, [], []
+    for ob in scene.objects:
+        if ob.type == "MESH":
+            mid = ob.matrix_world @ (sum((Vector(c) for c in ob.bound_box), Vector()) / 8)
+            v = world_to_camera_view(scene, cam, mid)
+            if v.z > 0:
+                every.append(v.z)
+                if 0 < v.x < 1 and 0 < v.y < 1:
+                    inside.append(v.z)
+    found = sorted(inside or every)
+    return found[len(found) // 2] if found else 5.0
+
+
+def view_height(scene):
+    """Height in Blender units that the camera sees at the subject."""
+    frame = scene.camera.data.view_frame(scene=scene)
+    up = max(c.y for c in frame) - min(c.y for c in frame)
+    return up / abs(frame[0].z) * subject_depth(scene)
+
+
 def main():
     args = parse_args()
     t0 = time.time()
@@ -692,7 +734,13 @@ def main():
     os.makedirs(os.path.dirname(pattern), exist_ok=True)
     say("TOTAL", len(frames))
     baker = DeformBaker(scene) if scene.render.use_freestyle else None
+    ink = None
+    if scene.render.use_freestyle:
+        ink = finish.InkLayer(scene, bpy.context.view_layer, os.path.join(shot_dir, "lines"), ink_key(shot, args))
     tm.set_aspect(float(w) / float(h))
+    if st.get("dots_on") == "surface":
+        scene.frame_set(shot["frame_start"])
+        tm.stick_to_surface(view_height(scene))
     shift = int(st.get("misregister_px", 0))
     if shift:
         shift = int(round(shift * print_scale * strength)) if strength < 1.0 else \
@@ -700,6 +748,8 @@ def main():
     if args["preview"]:
         shift = shift // 2
     on_twos = st.get("on_twos", False) and len(frames) > 1
+    by_depth = bool(shift and st.get("offset_by_depth"))
+    grain = max(0.0, min(1.0, float(st.get("paper", 0)))) * min(1.0, strength)
     last = None
     for i, f in enumerate(frames):
         path = pattern.replace("####", "%04d" % f)
@@ -714,8 +764,15 @@ def main():
             baker.bake()
         scene.render.filepath = path
         bpy.ops.render.render(write_still=True)
-        if shift:
-            tm.misregister(path, shift)
+        lines = None
+        if ink:
+            say("INK", f, "reused" if ink.cached(f) else "drawn")
+            lines = ink.get(f)
+        far = focus = None
+        if by_depth:
+            far = finish.distance_pass(scene, bpy.context.view_layer, path + ".distance.exr")
+            focus = shot["camera"]["frames"].get(str(f), {}).get("focus", 0) * convert.CM_TO_M or subject_depth(scene)
+        finish.finish(path, lines, shift, far, focus, grain, alpha=st.get("transparent", False))
         last = path
         say("FRAME", f, i + 1, len(frames), path)
     say("DONE", "%.1fs" % (time.time() - t0))

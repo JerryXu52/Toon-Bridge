@@ -117,6 +117,17 @@ in Blender's own node editor, edit `blender/look_library.blend` and tick
 
 <br clear="right">
 
+### Print effects
+
+In *Advanced settings* of step 3, kept with the scene:
+
+* **Colour offset** shifts the red and blue plates. **Offset grows with depth** keeps the subject sharp and splits
+  what is nearer or farther. With Depth of Field on, the camera's Focus Distance sets the sharp spot.
+* **Dots**: *On the picture* is the printed look. *On the surfaces* makes dots and hatching move with the objects.
+* **Paper** adds fibres, and flecks where dark ink missed the paper.
+
+Every render also writes the ink lines alone to `lines/ink.####.png` next to the frames, for compositing.
+
 ### Style strength, light level and shared scenes
 
 - **Style strength** (step 1): 100% is the full style, 0% plain two-tone cel. It fades dots, hatching, rim light, colour offset and shadow tint together. *Its style strength* sets it for the selected objects, or for a whole group; it multiplies the scene's value.
@@ -255,13 +266,14 @@ the shot; `toon_bridge.launcher.build_command(shot_json)` gives the Blender comm
 | `blender -b --python tests/graph_roundtrip_blender.py` | every library look, plus a graph with a frame, a reroute and a node group: node tree → JSON → rebuilt → identical JSON |
 | `python3 -m unittest tests.test_graph_model` | node-graph editing rules: unique names, connect replaces, removing a node drops its links |
 | `python3 -m unittest tests.test_lookdefs` | every library look fits the template; old formats convert; save/load round-trips |
-| `mayapy tests/ui_smoke.py`: loads the plug-in and drives the real panel | 32/32: plug-in load/unload, style cards assign looks by name, per-object looks, Fix all, render a frame and a range through the background Blender job, viewer follows the timeline, image plane on the camera, Export MP4 |
+| `mayapy tests/ui_smoke.py`: loads the plug-in and drives the real panel | 35/35: plug-in load/unload, style cards assign looks by name, per-object looks, Fix all, render a frame and a range through the background Blender job, viewer follows the timeline, image plane on the camera, Export MP4 |
 | `mayapy tests/scene_setup_smoke.py` | 19/19: match an earlier render, character + vehicle scene (scale, ground, one light setup), strength per scene and per group, normal light level, line choice and strength survive refresh, save and reopen |
 | `python3 tests/test_styles.py` | looks guessed from names use whole words: `Door_Rear` is not an ear, `Headlight` not a head |
 | Live test in Maya 2026 on a 510-mesh car, through the real panel (2026-12-16, [image](docs/images/vehicle_test.jpg)) | strength 40% and 100%, key light halved with live sync, and *Match an earlier render* all render, about 10–15 s per 1920×1080 frame. Render View shows the file's exact pixel values (background 192, 114, 206); before the fix it showed 208, 153, 199 |
 | `mayapy tests/light_types.py`: point, spot and area lights at two distances and three decay rates, Maya Software vs Blender | 19/19 within 0.05 of Maya's brightness at the subject |
+| `blender -b --factory-startup --python tests/print_smoke_blender.py` | 15/15: the picture plus the ink layer equals Freestyle's own render, line width, ink reused, colour offset by depth, paper, dots that follow a moving object |
 | `mayapy tests/limits_smoke.py` | UDIM tiles, two materials on one mesh, a mirrored mesh (identical to its twin), the colour offset at the frame edge, Arnold lights (stand-in nodes) |
-| `python3 tests/test_i18n.py` | all 375 interface strings translated into Chinese and Spanish, with the same `%d`/`%s` placeholders in the same order |
+| `python3 tests/test_i18n.py` | all 383 interface strings translated into Chinese and Spanish, with the same `%d`/`%s` placeholders in the same order |
 | `mayapy tests/i18n_smoke.py --shots docs/images` | 31/31: panel and Look Editor built in each language with no English left on buttons; a rebuilt panel keeps the frame range, quality and advanced settings; the Look Editor keeps unsaved edits |
 | `mayapy demo/make_video.py` | renders the shot 3 ways (Maya Software, hull, ink) and builds the demo video |
 
@@ -329,25 +341,24 @@ tested on my own skinned demo character.
 ## What doesn't work yet
 
 * **Textures**: only the colour map is used (no bump, normal or opacity maps).
-* **Halftone dots are screen-locked**: they don't stick to the surface when the camera moves (that's the printed look, but some shots may want object-space dots).
+* **Dots on surfaces** are laid flat on each face from the first frame's shape, so on round objects the pattern
+  can show a seam where it changes direction.
 * **Lights without quadratic decay** match Maya at the subject; much nearer or farther they differ, because
   Blender's lights always fall off with distance.
 * **Arnold lights**: area and skydome lights are converted, but their brightness has not been compared with an
   Arnold render. Other Arnold lights, and a skydome's image, are not converted.
 * **Freestyle lines near intersections**: geometry pushed through other geometry
-  (e.g. feet sunk into the ground) can get a stray line; use hull outlines for such shots.
+  (e.g. feet sunk into the ground) can get a stray line; use hull outlines for such shots. Very sharp tips
+  (a cone's) lose the last few pixels of their outline.
 * **Viewport preview** is a rough rampShader stand-in, not the EEVEE look.
 * Tested on macOS only; Windows/Linux Blender paths are written but untested.
 
 ## What I'd do next
 
-* **Push the comic style further**: colour offset that grows with depth (out-of-focus
-  areas split into colour plates instead of blurring), hatching that follows the form,
-  hand-painted inner ink lines, and a paper/print texture.
-
-1. **Live link**: keep one Blender running as a socket server so scrubbing
-   the timeline re-renders in under a second.
-2. **Line Art outlines** as a second outline style (creases, intersections).
+* **Hand-painted inner ink lines**, drawn on the model and kept with it.
+* **Line Art outlines** as a second outline style (creases, intersections).
+* **Faster ink**: Freestyle takes about 60% of a frame's time on a big scene. (A Blender that stays open was the
+  earlier idea; measuring showed it would save only about a second.)
 
 Round by round, with test results: [docs/ITERATIONS.md](docs/ITERATIONS.md). What changed: [CHANGELOG.md](CHANGELOG.md).
 
@@ -360,7 +371,7 @@ toon_bridge/   Maya package: ui.py (panel), look_editor.py (Look Editor), graph_
                styles.py, looks.py, preflight.py, scene_setup.py,
                exporter.py, launcher.py, convert.py, icons/,
                i18n.py + locales/ (interface text in 简体中文 and Español)
-blender/       render.py, toon_materials.py, build_library.py, looks.json, look_library.blend,
+blender/       render.py, finish.py (ink, print plates, paper), toon_materials.py, build_library.py, looks.json, look_library.blend,
                encode_video.py (MP4), style_thumbs.py (style-card images), preview_look.py,
                node_graph.py (node tree <-> JSON), graph_sync.py, preview_scene.py, make_node_catalog.py
 demo/          make_demo_scene.py, toon_demo.ma, make_video.py,
