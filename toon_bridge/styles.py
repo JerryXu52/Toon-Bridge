@@ -43,10 +43,12 @@ STYLES = {
 }
 ORDER = ["pop", "cel", "manga", "flat"]
 
-ROLE_PATTERNS = [
-    ("eyes", re.compile(r"eye|pupil|iris|lens|cornea", re.I)),
-    ("skin", re.compile(r"head|face|skin|hand|ear|nose|neck", re.I)),
-    ("ground", re.compile(r"ground|floor|terrain|road|street|grass|_top$|roof_?top|plane", re.I)),
+# Whole words only: "Door_Rear" is not an ear, "Headlight" not a head, "Handle" not a hand.
+WORD_RE = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+")
+ROLE_WORDS = [
+    ("eyes", {"eye", "eyes", "eyeball", "eyeballs", "pupil", "pupils", "iris", "cornea"}),
+    ("skin", {"head", "face", "skin", "hand", "hands", "ear", "ears", "nose", "neck"}),
+    ("ground", {"ground", "floor", "terrain", "road", "street", "grass", "plane", "rooftop"}),
 ]
 
 
@@ -56,9 +58,12 @@ def icon_path(key):
 
 def role_of(transform):
     name = transform.split("|")[-1].split(":")[-1]
-    for role, pat in ROLE_PATTERNS:
-        if pat.search(name):
+    words = [w.lower() for w in WORD_RE.findall(name)]
+    for role, known in ROLE_WORDS:
+        if known & set(words):
             return role
+    if words and words[-1] == "top" and (len(words) == 1 or words[-2] == "roof" or name.endswith("_top")):
+        return "ground"
     return "default"
 
 
