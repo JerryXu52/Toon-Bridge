@@ -7,6 +7,15 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+try:
+    import PySide6  # noqa: F401
+except ImportError:
+    # launcher.py defines its Qt render job at import time; plain Python (CI) has no Qt. The functions
+    # tested here do not use it, so a stand-in with the two names the class body needs is enough.
+    import types
+    qt = types.ModuleType("PySide6")
+    qt.QtCore = types.SimpleNamespace(QObject=object, Signal=lambda *a, **k: None)
+    sys.modules["PySide6"] = qt
 from toon_bridge import launcher  # noqa: E402
 
 HELP = """Blender 5.3.1
