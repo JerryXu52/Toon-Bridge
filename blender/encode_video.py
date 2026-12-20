@@ -1,4 +1,4 @@
-"""Turn a rendered PNG sequence into an MP4 with Blender's own video encoder.
+"""Turn a rendered frame sequence (PNG, JPEG, TIFF, WebP or EXR) into an MP4 with Blender's own video encoder.
 
     blender -b --factory-startup --python blender/encode_video.py -- <frames_dir> <out.mp4> [fps]
 
@@ -13,7 +13,15 @@ import bpy
 argv = sys.argv[sys.argv.index("--") + 1:]
 frames_dir, out = os.path.abspath(argv[0]), os.path.abspath(argv[1])
 fps = int(argv[2]) if len(argv) > 2 else 24
-files = sorted(f for f in os.listdir(frames_dir) if f.lower().endswith(".png"))
+EXTS = (".png", ".jpg", ".jpeg", ".tif", ".tiff", ".webp", ".exr")
+newest = {}                    # frame number -> file; the newest wins if the format changed between renders
+for f in os.listdir(frames_dir):
+    parts = f.split(".")
+    if len(parts) == 3 and parts[1].isdigit() and ("." + parts[2].lower()) in EXTS:
+        n, p = int(parts[1]), os.path.join(frames_dir, f)
+        if n not in newest or os.path.getmtime(p) > os.path.getmtime(os.path.join(frames_dir, newest[n])):
+            newest[n] = f
+files = [newest[n] for n in sorted(newest)]
 if not files:
     print("TOONBRIDGE ERROR no frames in", frames_dir, flush=True)
     sys.exit(1)

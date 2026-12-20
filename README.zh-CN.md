@@ -53,7 +53,7 @@
 点击顶部的小 **🌐** 按钮，可以在 English、简体中文和 Español 之间切换界面语言
 （[详见下文](#界面语言english简体中文español)）。所有功能也都在 **Toon Bridge** 菜单里
 （*渲染当前帧*、*渲染镜头*、切换风格、*语言*和*演示场景*），还可以用命令调用：`toonBridge -renderShot;` /
-`cmds.toonBridge(style="cel")`。线条样式、颜色错位、一拍二、背景颜色和输出文件夹位于**高级设置**中。
+`cmds.toonBridge(style="cel")`。线条样式、颜色错位、一拍二、背景颜色位于**线条、印刷与输出**中；输出文件夹和文件格式位于**渲染设置**中。
 
 **试一试**：*Toon Bridge → 播放演示* 会生成屋顶场景，并配合字幕自动操作一遍面板（约 40 秒）。
 也可以打开 *Toon Bridge → 演示场景 → 屋顶跳跃*，然后点击**渲染**。
@@ -108,9 +108,19 @@
 
 <br clear="right">
 
+### 渲染设置
+
+位于第 3 步，并随场景保存。折叠时，标题上会显示摘要，例如 `1920×1080 · 16 采样 · RTX 3070 Ti`。
+
+* **输出尺寸**：使用 Maya 渲染设置、预设（720p、1080p、1440p、4K、正方形、竖屏）或自定义尺寸，并可按 25% 到 200% **缩放**。线条、网点和排线会随之缩放，所以 50% 的测试图和最终效果一致。
+* **质量**：抗锯齿**采样**（草稿 4、良好 16、高 32、最佳 64）、**边缘柔和度**（像素过滤）、**阴影细节**，以及**运动模糊**和快门（单位为帧）。
+* **设备**：Blender 渲染所用的 **GPU**（点击“检测”列出可用显卡）、**图形 API**（Vulkan；驱动有问题时可改用 OpenGL），以及 Blender 可用的 **CPU 线程**。EEVEE 始终在 GPU 上着色；CPU 负责载入场景和绘制 2D 墨线。Blender 的 CPU 渲染器 Cycles 无法绘制这些外观。
+* **文件**：**格式**可选 PNG（8/16 位）、JPEG、TIFF（8/16 位）、OpenEXR（16 位半浮点或 32 位浮点，线性光，适合合成）或 WebP，并可按格式设置质量或压缩方式。EXR 帧会在 `frames/preview/` 中附带 PNG 预览供面板显示。JPEG 不支持透明：透明背景会变成背景颜色。
+* **保存到**：场景旁边（`toon_bridge/<场景名>/`）、Maya 项目的 images 文件夹（`images/toon_bridge/<场景名>/`）或自选文件夹。帧范围保存在 `frames/` 中，单帧保存在 `current_frame/frames/` 中。面板会显示该文件夹（“打开”），渲染完成后还会显示写入的文件（“复制路径”）。
+
 ### 印刷效果
 
-位于第 3 步的“高级设置”中，并随场景保存：
+位于第 3 步的“线条、印刷与输出”中，并随场景保存：
 
 * **颜色错位**会移动红色和蓝色色版。**错位随深度增加**会让主体保持清晰，并让更近或更远的部分分离成色版。开启景深时，以摄影机的焦点距离为清晰位置。
 * **网点**：“在画面上”是印刷效果；“在物体表面上”会让网点和排线跟随物体移动。
@@ -244,7 +254,7 @@ blender -b --python blender/build_library.py -- --sheet docs/images/look_sheet.p
 
 | 检查 | 结果 |
 |---|---|
-| `python3 -m unittest discover tests`（转换计算、节点图模型、外观、风格、多语言） | 39/39 通过 |
+| `python3 -m unittest discover tests`（转换计算、节点图模型、外观、风格、多语言） | 45/45 通过 |
 | `mayapy tests/camera_cases.py`：胶片偏移、胶片平移、镜头挤压、摄影机缩放、后缩放、过扫描适配、正交摄影机、非方形像素、镜像实例；Maya Software 与 Blender 对比 | 9/9：98–99% 的像素一致，中心偏差不超过 1.1 像素 |
 | `blender -b --factory-startup --python tests/light_match_blender.py` | Maya 强度 1.0/0.5/1.5 → Blender 0.500/0.400/0.600，与 Maya 的 Lambert 结果在小数点后 3 位一致 |
 | `mayapy tests/camera_match.py 36`：Maya Software 与 Blender 渲染同一帧 | **99.20%** 的像素在“物体/背景”判断上一致；其余为 1 像素宽的抗锯齿边缘（[图片](docs/images/camera_match_36.png)） |
@@ -254,7 +264,7 @@ blender -b --python blender/build_library.py -- --sheet docs/images/look_sheet.p
 | `blender -b --python tests/graph_roundtrip_blender.py` | 库中每个外观，以及一个包含框、转接点和节点组的节点图：节点树 → JSON → 重建 → 得到完全相同的 JSON |
 | `python3 -m unittest tests.test_graph_model` | 节点图编辑规则：名称唯一、新连接替换旧连接、删除节点时同时删除连线 |
 | `python3 -m unittest tests.test_lookdefs` | 库中每个外观都符合模板；旧格式可以转换；保存后再读取，内容一致 |
-| `mayapy tests/ui_smoke.py`：加载插件并操作真实面板 | 41/41：加载/卸载插件、风格卡片按名称指定外观、单独设置物体外观、全部修复、通过后台 Blender 渲染单帧和范围、查看器跟随时间轴、摄影机图像平面、导出 MP4 |
+| `mayapy tests/ui_smoke.py`：加载插件并操作真实面板 | 57/57：加载/卸载插件、风格卡片按名称指定外观、单独设置物体外观、全部修复、通过后台 Blender 渲染单帧和范围、查看器跟随时间轴、摄影机图像平面、导出 MP4、渲染设置（尺寸、缩放、交换、恢复默认、格式、刷新后保留保存位置） |
 | `mayapy tests/scene_setup_smoke.py` | 19/19：匹配之前的渲染、角色 + 载具场景（比例、地面、一套灯光）、场景和组的风格强度、标准光照；线条选项和强度在刷新、保存和重新打开后保持不变 |
 | `python3 tests/test_styles.py` | 按完整单词从名称推断外观：`Door_Rear` 不会被当成耳朵（ear），`Headlight` 不会被当成头（head） |
 | 在 Maya 2026 中通过真实面板对一辆 510 个网格的汽车进行现场测试（2026-12-16，[图片](docs/images/vehicle_test.jpg)） | 强度 40% 和 100%、实时同步下主光减半，以及*匹配之前的渲染*均可正常渲染，每帧 1920×1080 约 10–15 秒。渲染视图显示的像素值与文件完全一致（背景 192, 114, 206）；修复前显示为 208, 153, 199 |
@@ -263,7 +273,7 @@ blender -b --python blender/build_library.py -- --sheet docs/images/look_sheet.p
 | `python3 tests/batch_smoke.py` | 9/9：用命令行渲染真实场景文件：一个场景出错不影响其他场景、图层、继续渲染、清晰的错误信息、场景文件保持不变 |
 | `mayapy tests/limits_smoke.py` | UDIM 贴图、一个网格两种材质、镜像网格（与原网格完全一致）、画面边缘的套色错位、Arnold 灯光（替代节点） |
 | `python3 tests/test_i18n.py` | 全部 392 条界面文字都有中文和西班牙语翻译，`%d`/`%s` 占位符及顺序一致 |
-| `mayapy tests/i18n_smoke.py --shots docs/images` | 31/31：用每种语言生成面板和外观编辑器，按钮上没有残留英文；重建后的面板保留帧范围、质量和高级设置；外观编辑器保留未保存的修改 |
+| `mayapy tests/i18n_smoke.py --shots docs/images` | 34/34：用每种语言生成面板和外观编辑器，按钮上没有残留英文；重建后的面板保留帧范围、质量和高级设置；外观编辑器保留未保存的修改 |
 | `mayapy demo/make_video.py` | 用 3 种方式渲染镜头（Maya Software、外壳描边、墨线）并生成演示视频 |
 
 ![摄影机匹配](docs/images/camera_match_36.png)

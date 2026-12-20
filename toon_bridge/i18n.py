@@ -95,3 +95,14 @@ def tr(text):
 
 def language_name(code):
     return dict(LANGUAGES).get(code, code)
+
+
+def say(text):
+    """Print to Maya's Script Editor or a console. A Chinese Windows console is GBK and cannot show
+    every character (✔, ✖, …); print what it can rather than raise in the middle of a render."""
+    import sys
+    try:
+        print(text)
+    except UnicodeEncodeError:
+        enc = getattr(sys.stdout, "encoding", None) or "ascii"
+        print(text.encode(enc, "replace").decode(enc, "replace"))

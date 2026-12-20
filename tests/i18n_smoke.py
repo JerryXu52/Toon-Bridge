@@ -62,7 +62,7 @@ for code in i18n.CODES:
     panel.resize(480, 2000)
     panel._update_range_label()
     render_txt, style_title, save_txt = expected[code]
-    check("%s: render button" % code, panel.render_btn.text() == render_txt)
+    check("%s: render button" % code, panel.render_btn.text().startswith(render_txt + "   ·   "))
     labels = [w.text() for w in panel.findChildren(QtWidgets.QLabel)]
     check("%s: step title" % code, style_title in labels)
     ticked = [a.data() for a in panel.lang_btn.menu().actions() if a.isChecked()]
@@ -115,7 +115,7 @@ check("rebuild keeps quick preview", new.quality_group.checkedId() == 1)
 check("rebuild keeps advanced settings", new.misreg_spin.value() == 7 and new.transp_chk.isChecked()
       and new.adv.isVisibleTo(new))
 check("rebuild keeps the object filter", new.obj_filter.text() == "bean")
-check("rebuilt panel is in Spanish", new.render_btn.text() == "Renderizar fotogramas 12–30")
+check("rebuilt panel is in Spanish", new.render_btn.text().startswith("Renderizar fotogramas 12–30"))
 
 # the Look Editor keeps unsaved edits across a rebuild
 i18n.set_language("en", save=False)
@@ -134,4 +134,5 @@ check("Look Editor rebuilt in Chinese", ed2.dirty_lbl.text() == "● 有未保�
 
 i18n.set_language("en", save=False)
 print("I18N SMOKE:", "PASS" if ok else "FAIL", flush=True)
-os._exit(0 if ok else 1)
+from toon_bridge.standalone import quit_mayapy
+quit_mayapy(0 if ok else 1)  # shuts Maya down first: os._exit alone crashes it (standalone.py)

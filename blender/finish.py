@@ -9,8 +9,21 @@ import bpy
 import numpy as np
 
 
+def png_depth(path):
+    """Bits per channel of a PNG (8 or 16), from its header."""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(26)
+        return 16 if len(head) == 26 and head[24] == 16 else 8
+    except OSError:
+        return 8
+
+
 def load(path):
+    """The pixels as stored in the file, 0..1. Read as data: Blender otherwise turns a 16-bit PNG
+    into linear light, and the picture written back comes out darker."""
     img = bpy.data.images.load(path, check_existing=False)
+    img.colorspace_settings.is_data = True
     w, h = img.size
     a = np.empty(w * h * 4, dtype=np.float32)
     img.pixels.foreach_get(a)
@@ -18,14 +31,69 @@ def load(path):
     return a.reshape(h, w, 4)
 
 
-def save(path, a, alpha=False):
+def _float_image(a, alpha):
+    """A float image holding `a` (straight alpha, as read from a PNG) as raw data. Blender keeps float
+    pixels premultiplied and divides by alpha again when it writes a PNG, so premultiply here."""
     h, w = a.shape[:2]
-    img = bpy.data.images.new("tb_finish", w, h, alpha=alpha)
-    img.pixels.foreach_set(np.ascontiguousarray(a, dtype=np.float32).ravel())
+    a = np.clip(a, 0.0, 1.0).astype(np.float32)
+    a[..., :3] *= a[..., 3:4]
+    img = bpy.data.images.new("tb_finish", w, h, alpha=alpha, float_buffer=True)
+    img.colorspace_settings.is_data = True
+    img.pixels.foreach_set(np.ascontiguousarray(a).ravel())
+    return img
+
+
+def save(path, a, alpha=False, depth=8):
+    """Write the values as they are; depth 16 keeps a 16-bit render 16-bit."""
+    h, w = a.shape[:2]
+    if depth == 16:
+        img = _float_image(a, alpha)
+    else:
+        img = bpy.data.images.new("tb_finish", w, h, alpha=alpha)
+        img.pixels.foreach_set(np.ascontiguousarray(a, dtype=np.float32).ravel())
     img.filepath_raw = path
     img.file_format = "PNG"
     img.save()
     bpy.data.images.remove(img)
+
+
+def write_final(scene, src, dst, fmt, depth, quality=90, exr_codec="ZIP", tiff_codec="DEFLATE",
+                background=(0.92, 0.91, 0.87), preview=None):
+    """Write a finished PNG frame as JPEG, TIFF, OpenEXR or WebP.
+
+    The PNG holds display colours. EXR is a linear format by convention, so those are turned back
+    into linear light (an EXR viewer's sRGB view shows the same picture); the others keep them.
+    JPEG has no transparency: a transparent picture is laid over the background colour.
+    """
+    a = load(src)
+    alpha = bool((a[..., 3] < 1.0).any())
+    if preview:
+        os.makedirs(os.path.dirname(preview), exist_ok=True)
+        save(preview, a, alpha, 8)
+    if fmt == "JPEG" and alpha:
+        k = a[..., 3:4]
+        a[..., :3] = a[..., :3] * k + np.asarray(background, np.float32)[:3] * (1.0 - k)
+        a[..., 3] = 1.0
+        alpha = False
+    if fmt == "OPEN_EXR":
+        a[..., :3] = _linear(a[..., :3])
+    img = _float_image(a, alpha)
+    ims = scene.render.image_settings
+    keep = (ims.file_format, ims.color_mode, ims.color_depth, ims.quality, ims.exr_codec, ims.tiff_codec)
+    try:
+        ims.file_format = fmt
+        ims.color_mode = "RGBA" if alpha and fmt != "JPEG" else "RGB"
+        ims.color_depth = depth
+        ims.quality = int(quality)
+        if fmt == "OPEN_EXR":
+            ims.exr_codec = exr_codec
+        if fmt == "TIFF":
+            ims.tiff_codec = tiff_codec
+        img.save_render(dst, scene=scene)
+    finally:
+        ims.file_format = keep[0]                          # the next frame is drawn as PNG again
+        ims.color_mode, ims.color_depth, ims.quality, ims.exr_codec, ims.tiff_codec = keep[1:]
+        bpy.data.images.remove(img)
 
 
 def _linear(x):
@@ -117,6 +185,7 @@ def finish(path, ink=None, offset=0, distance=None, focus=1.0, paper_amount=0.0,
     """Read the rendered PNG, apply the steps that are on, write it back."""
     if ink is None and not offset and not paper_amount:
         return
+    depth = png_depth(path)
     a = load(path)
     if ink is not None:
         a = over(a, ink)
@@ -124,7 +193,7 @@ def finish(path, ink=None, offset=0, distance=None, focus=1.0, paper_amount=0.0,
         a = plates(a, offset if distance is None else depth_amount(distance, focus, offset))
     if paper_amount:
         a = paper(a, paper_amount)
-    save(path, a, alpha)
+    save(path, a, alpha, depth)
 
 
 class InkLayer(object):

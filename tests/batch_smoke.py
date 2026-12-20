@@ -1,6 +1,6 @@
 """python3 tests/batch_smoke.py : the command line on real scene files, as a user would run it.
 
-Needs mayapy (MAYAPY, or Maya 2026 in its usual macOS place) and Blender.
+Needs mayapy (MAYAPY, the mayapy running it, or Maya 2026 in its usual macOS place) and Blender.
 """
 import hashlib
 import os
@@ -10,7 +10,8 @@ import sys
 import tempfile
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-MAYAPY = os.environ.get("MAYAPY", "/Applications/Autodesk/maya2026/Maya.app/Contents/bin/mayapy")
+MAYAPY = os.environ.get("MAYAPY") or (sys.executable if "mayapy" in os.path.basename(sys.executable).lower()
+                                      else "/Applications/Autodesk/maya2026/Maya.app/Contents/bin/mayapy")
 TMP = tempfile.mkdtemp(prefix="toon_batch_")
 failed = []
 

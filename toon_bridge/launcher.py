@@ -68,11 +68,49 @@ def find_blender():
     return None
 
 
+def _shot_settings(shot_json):
+    try:
+        with open(shot_json, encoding="utf-8") as f:
+            return json.load(f).get("settings", {})
+    except (OSError, ValueError):
+        return {}
+
+
+def device_args(settings):
+    """Blender options for the panel's GPU and CPU choices. EEVEE always shades on a GPU; a Vulkan
+    device id picks which one (a laptop's discrete GPU rather than its integrated one)."""
+    args = []
+    backend = settings.get("gpu_backend", "auto")
+    device = str(settings.get("gpu_device") or "")
+    if device and backend != "opengl":
+        args += ["--gpu-backend", "vulkan", "--gpu-device", device]
+    elif backend in ("vulkan", "opengl"):
+        args += ["--gpu-backend", backend]
+    threads = int(settings.get("threads") or 0)
+    if threads > 0:
+        args += ["--threads", str(threads)]
+    return args
+
+
+DEVICE_RE = re.compile(r"^\s*(\d+)\s+([0-9a-fA-F]+/[0-9a-fA-F]+/[0-9a-fA-F]+)\s+(.+?)\s*$")
+
+
+def parse_gpu_devices(text):
+    """[(device id, name)] from `blender --gpu-device help`."""
+    return [(m.group(2), m.group(3)) for m in map(DEVICE_RE.match, text.splitlines()) if m]
+
+
+def gpu_device_command(blender=None):
+    blender = blender or find_blender()
+    return [blender, "-b", "--factory-startup", "--gpu-backend", "vulkan", "--gpu-device", "help"] if blender else None
+
+
 def build_command(shot_json, frame=None, preview=False, blender=None, resume=False):
     blender = blender or find_blender()
     if not blender:
         raise RuntimeError("Blender not found. Set its path in the Toon Bridge panel.")
-    cmd = [blender, "-b", "--factory-startup", "--python", RENDER_SCRIPT, "--", shot_json]
+    cmd = [blender, *device_args(_shot_settings(shot_json)), "-b", "--factory-startup",
+           "--python", RENDER_SCRIPT, "--", shot_json]
     if frame is not None:
         cmd += ["--frame", str(int(frame))]
     if preview:
@@ -174,7 +212,8 @@ def run_blocking(cmd, echo=False):
     for line in proc.stdout:
         lines.append(line.rstrip("\n"))
         if echo and line.startswith("TOONBRIDGE"):
-            print(line.rstrip())
+            from .i18n import say
+            say(line.rstrip())
     proc.wait()
     return proc.returncode, lines
 
@@ -260,3 +299,46 @@ class BlenderJob(QtCore.QObject):
         if self.stopped:
             summary = tr("Stopped. %d frame(s) are finished.") % len(self.frames)
         self.finished.emit(ok, summary)
+
+
+FRAME_EXTS = ("png", "jpg", "jpeg", "tif", "tiff", "exr", "webp")
+
+
+def display_path(path):
+    """The picture Maya can show for a frame: itself, or for an EXR (which Qt cannot read) the PNG
+    preview Blender writes next to it."""
+    if path.lower().endswith(".exr"):
+        folder, name = os.path.split(path)
+        return os.path.join(folder, "preview", os.path.splitext(name)[0] + ".png")
+    return path
+
+
+def frame_files(folder, prefix="toon"):
+    """{frame number: path} of the rendered frames in a folder, whatever their format. If a frame
+    exists in several formats (the format was changed between renders), the newest file wins."""
+    out = {}
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return out
+    for name in names:
+        parts = name.split(".")
+        if len(parts) == 3 and parts[0] == prefix and parts[1].isdigit() and parts[2].lower() in FRAME_EXTS:
+            p = os.path.join(folder, name)
+            n = int(parts[1])
+            if n not in out or os.path.getmtime(p) > os.path.getmtime(out[n]):
+                out[n] = p
+    return out
+
+
+def newest_render(root):
+    """(shot folder, {frame: path}) of the most recent render under an output folder: a range
+    writes root/frames, a single frame root/current_frame/frames."""
+    best = (None, {}, -1.0)
+    for shot_dir in (root, os.path.join(root, "current_frame")):
+        frames = frame_files(os.path.join(shot_dir, "frames"))
+        if frames:
+            t = max(os.path.getmtime(p) for p in frames.values())
+            if t > best[2]:
+                best = (shot_dir, frames, t)
+    return best[0], best[1]

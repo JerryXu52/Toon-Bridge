@@ -9,6 +9,8 @@ import shutil
 import sys
 import tempfile
 
+os.environ.setdefault("TOON_BRIDGE_LANG", "en")   # the checks read English messages; Maya may run in another language
+
 from PySide6 import QtCore, QtWidgets
 app = QtWidgets.QApplication(["look_editor_smoke"])
 import maya.standalone  # noqa: E402
@@ -96,7 +98,8 @@ check("a new edit gives a new preview", res.get("ok") and ed.last_preview != swa
 from toon_bridge import preflight  # noqa: E402
 ed.mode_group.button(1).setChecked(True)
 ed.preview_timer.stop()
-check("this-frame preview explains a scene problem", ed.render_preview() is None
+_pv = ed.render_preview()
+check("this-frame preview explains a scene problem", _pv is None
       and "step 2" in ed.preview_status.text())
 for r in preflight.run_all(camera="shotCam"):       # what Fix all in the panel does
     if r.fix and r.status != "ok":
@@ -142,7 +145,7 @@ ed.full.nodes[ed.full.graph["nodes"][0]["name"]].moveBy(30, 0)
 ed.full.changed.emit(False)
 check("only moving template nodes does not change the look", not ed.look().get("graph"))
 # ---------------------------------------------------------------- on-node editing, groups, frames, reroutes
-from PySide6 import QtGui, QtTest  # noqa: E402
+from PySide6 import QtGui  # noqa: E402   (not QtTest: Maya 2027 for Windows ships without it)
 v = ed.full
 v.resize(900, 600)
 math_name = next(n["name"] for n in v.graph["nodes"] if n["type"] == "ShaderNodeMath" and
@@ -348,4 +351,5 @@ if "--shot" in sys.argv:
     print("SHOT", dst, flush=True)
 
 print("LOOK EDITOR:", "PASS" if ok else "FAIL", flush=True)
-os._exit(0 if ok else 1)
+from toon_bridge.standalone import quit_mayapy
+quit_mayapy(0 if ok else 1)  # shuts Maya down first: os._exit alone crashes it (standalone.py)

@@ -80,6 +80,10 @@ def render_scene(path, o):
         if style not in styles.STYLES:
             return "no style named %s (there are: %s)" % (style, ", ".join(styles.STYLES))
         styles.apply(style, [m for m in looks.mesh_transforms() if not looks.get_look(m)])
+        matched = styles.follow_materials(looks.mesh_transforms())
+        if matched:
+            print("  %d part(s) now use their material's look: %s" % (
+                len(matched), ", ".join(exporter.short_name(t) for t in matched)), flush=True)
         for attempt in range(4):                     # one fix can uncover the next problem
             results = preflight.run_all(camera=wanted[0])
             fixes = [r for r in preflight.blocking(results) if r.fix]
@@ -138,4 +142,5 @@ def main(argv=None):
 if __name__ == "__main__":
     code = main()
     sys.stdout.flush()
-    os._exit(code)                                   # Maya can hang while it shuts down
+    from toon_bridge.standalone import quit_mayapy     # run as a script: no package-relative import
+    quit_mayapy(code)  # shuts Maya down first: os._exit alone crashes it (standalone.py)

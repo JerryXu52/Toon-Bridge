@@ -58,7 +58,7 @@ The small **🌐** button at the top switches the interface between English, 简
 ([more below](#languages-english-简体中文-español)). Everything is also in the **Toon Bridge** menu
 (*Render This Frame*, *Render Shot*, a style switch, *Language* and *Demo Scenes*), and as a command: `toonBridge -renderShot;` /
 `cmds.toonBridge(style="cel")`. Line style, colour offset, animate on twos, background
-colour and output folder are under **Advanced settings**.
+colour are under **Lines, print and output**; the output folder and file format are under **Render settings**.
 
 **Try it:** *Toon Bridge → Play Demo* builds the rooftop scene and clicks through the panel
 with captions (about 40 s). Or open *Toon Bridge → Demo Scenes → Rooftop jump* and press **Render**.
@@ -117,9 +117,28 @@ in Blender's own node editor, edit `blender/look_library.blend` and tick
 
 <br clear="right">
 
+### Render settings
+
+In step 3, kept with the scene. When the section is folded, its header shows a summary, e.g. `1920×1080 · 16 samples · RTX 3070 Ti`.
+
+* **Output size**: Maya's Render Settings, a preset (720p, 1080p, 1440p, 4K, square, vertical) or custom, and a
+  **scale** from 25% to 200%. Lines, dots and hatching scale with it, so a 50% test looks like the final.
+* **Quality**: anti-aliasing **samples** (Draft 4, Good 16, High 32, Best 64), **edge softness** (pixel filter),
+  **shadow detail**, and **motion blur** with its shutter in frames.
+* **Device**: the **GPU** Blender renders on (*Detect* lists them), the **graphics API** (Vulkan, or OpenGL if a
+  driver misbehaves) and the **CPU threads** Blender may use. EEVEE always shades on a GPU; the CPU loads the scene
+  and draws the 2D ink lines. Cycles, Blender's CPU renderer, cannot draw these looks.
+* **File**: the **format** — PNG (8/16-bit), JPEG, TIFF (8/16-bit), OpenEXR (16-bit half or 32-bit float, linear
+  light for compositing) or WebP — with quality or compression where the format has it. EXR frames get a PNG
+  preview in `frames/preview/` for the panel. JPEG has no transparency: a transparent background becomes the
+  background colour.
+* **Save to**: next to the scene (`toon_bridge/<scene>/`), the Maya project's images folder
+  (`images/toon_bridge/<scene>/`) or a folder you choose. A frame range goes into `frames/`, a single frame into
+  `current_frame/frames/`. The panel shows the folder (*Open*), and after a render the file it wrote (*Copy path*).
+
 ### Print effects
 
-In *Advanced settings* of step 3, kept with the scene:
+In *Lines, print and output* of step 3, kept with the scene:
 
 * **Colour offset** shifts the red and blue plates. **Offset grows with depth** keeps the subject sharp and splits
   what is nearer or farther. With Depth of Field on, the camera's Focus Distance sets the sharp spot.
@@ -269,7 +288,7 @@ the shot; `toon_bridge.launcher.build_command(shot_json)` gives the Blender comm
 
 | Check | Result |
 |---|---|
-| `python3 -m unittest discover tests` (conversion maths, graph model, looks, styles, i18n) | 39/39 pass |
+| `python3 -m unittest discover tests` (conversion maths, graph model, looks, styles, i18n) | 45/45 pass |
 | `mayapy tests/camera_cases.py`: film offset, film translate, lens squeeze, camera scale, post scale, overscan fit, orthographic, non-square pixels, a mirrored instance; Maya Software vs Blender | 9/9: 98–99% of pixels agree, centres within 1.1 px |
 | `blender -b --factory-startup --python tests/light_match_blender.py` | Maya intensity 1.0/0.5/1.5 → Blender 0.500/0.400/0.600, the same as Maya's Lambert result to 3 decimals |
 | `mayapy tests/camera_match.py 36`: Maya Software vs Blender, same frame | **99.20%** of pixels agree on object vs background; the rest are 1-px antialiased edges ([image](docs/images/camera_match_36.png)) |
@@ -279,7 +298,7 @@ the shot; `toon_bridge.launcher.build_command(shot_json)` gives the Blender comm
 | `blender -b --python tests/graph_roundtrip_blender.py` | every library look, plus a graph with a frame, a reroute and a node group: node tree → JSON → rebuilt → identical JSON |
 | `python3 -m unittest tests.test_graph_model` | node-graph editing rules: unique names, connect replaces, removing a node drops its links |
 | `python3 -m unittest tests.test_lookdefs` | every library look fits the template; old formats convert; save/load round-trips |
-| `mayapy tests/ui_smoke.py`: loads the plug-in and drives the real panel | 41/41: plug-in load/unload, style cards assign looks by name, per-object looks, Fix all, render a frame and a range through the background Blender job, viewer follows the timeline, image plane on the camera, Export MP4 |
+| `mayapy tests/ui_smoke.py`: loads the plug-in and drives the real panel | 57/57: plug-in load/unload, style cards assign looks by name, per-object looks, Fix all, render a frame and a range through the background Blender job, viewer follows the timeline, image plane on the camera, Export MP4, render settings (size, scale, swap, reset, formats, save location kept after a refresh) |
 | `mayapy tests/scene_setup_smoke.py` | 19/19: match an earlier render, character + vehicle scene (scale, ground, one light setup), strength per scene and per group, normal light level, line choice and strength survive refresh, save and reopen |
 | `python3 tests/test_styles.py` | looks guessed from names use whole words: `Door_Rear` is not an ear, `Headlight` not a head |
 | Live test in Maya 2026 on a 510-mesh car, through the real panel (2026-12-16, [image](docs/images/vehicle_test.jpg)) | strength 40% and 100%, key light halved with live sync, and *Match an earlier render* all render, about 10–15 s per 1920×1080 frame. Render View shows the file's exact pixel values (background 192, 114, 206); before the fix it showed 208, 153, 199 |
@@ -288,7 +307,7 @@ the shot; `toon_bridge.launcher.build_command(shot_json)` gives the Blender comm
 | `python3 tests/batch_smoke.py` | 9/9: the command line on real scene files: a bad scene does not stop the rest, layers, resume, clear errors, scene files unchanged |
 | `mayapy tests/limits_smoke.py` | UDIM tiles, two materials on one mesh, a mirrored mesh (identical to its twin), the colour offset at the frame edge, Arnold lights (stand-in nodes) |
 | `python3 tests/test_i18n.py` | all 392 interface strings translated into Chinese and Spanish, with the same `%d`/`%s` placeholders in the same order |
-| `mayapy tests/i18n_smoke.py --shots docs/images` | 31/31: panel and Look Editor built in each language with no English left on buttons; a rebuilt panel keeps the frame range, quality and advanced settings; the Look Editor keeps unsaved edits |
+| `mayapy tests/i18n_smoke.py --shots docs/images` | 34/34: panel and Look Editor built in each language with no English left on buttons; a rebuilt panel keeps the frame range, quality and advanced settings; the Look Editor keeps unsaved edits |
 | `mayapy demo/make_video.py` | renders the shot 3 ways (Maya Software, hull, ink) and builds the demo video |
 
 ![Camera match](docs/images/camera_match_36.png)

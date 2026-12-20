@@ -24,7 +24,7 @@ except ImportError:
     from PySide2 import QtCore, QtGui, QtWidgets
 
 from . import exporter, launcher, lookdefs
-from .i18n import tr
+from .i18n import say, tr
 from . import graph_model as gm
 from .ui import QSS, ACCENT, Combo, DoubleSpinBox, SpinBox, segmented
 
@@ -860,7 +860,7 @@ class LookEditor(MayaQWidgetDockableMixin, QtWidgets.QWidget):
 
     def status(self, text):
         self.status_lbl.setText(text)
-        print("[Toon Bridge] " + text)
+        say("[Toon Bridge] " + text)
 
     # ------------------------------------------------------------ inspector
     def _clear_inspector(self):

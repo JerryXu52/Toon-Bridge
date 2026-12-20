@@ -127,7 +127,7 @@ def set_language(code):
     if ed_open:
         state = ed.editor_state()
         look_editor.show(state["name"]).restore_editor_state(state)
-    print("[Toon Bridge] " + tr("Language: %s") % i18n.language_name(code))
+    i18n.say("[Toon Bridge] " + tr("Language: %s") % i18n.language_name(code))
     return True
 
 

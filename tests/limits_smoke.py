@@ -149,4 +149,5 @@ check("no warnings from Blender", not [s for s in lines if "WARN" in s], str([s 
 
 print("LIMITS:", "PASS" if not failed else "FAIL %s" % failed)
 sys.stdout.flush()
-os._exit(1 if failed else 0)
+from toon_bridge.standalone import quit_mayapy
+quit_mayapy(1 if failed else 0)  # shuts Maya down first: os._exit alone crashes it (standalone.py)

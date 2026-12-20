@@ -25,8 +25,8 @@ try:
 except ImportError:
     from PySide2 import QtCore, QtGui, QtWidgets
 
-from . import exporter, i18n, launcher, looks as looks_mod, preflight, scene_setup, styles
-from .i18n import tr
+from . import exporter, i18n, launcher, looks as looks_mod, preflight, render_settings, scene_setup, styles
+from .i18n import say, tr
 
 WINDOW = "toonBridgePanel"
 ACCENT = "#ff3d7f"
@@ -66,6 +66,15 @@ QComboBox, QSpinBox, QDoubleSpinBox, QLineEdit { background: #232326; color: #e8
 QProgressBar { background: #232326; border: none; border-radius: 4px; max-height: 8px; color: transparent; }
 QProgressBar::chunk { background: %(a)s; border-radius: 4px; }
 QCheckBox { color: #e8e6e3; }
+QPushButton#sectionToggle { color: #c9c6cc; background: #29292d; border: 1px solid #3a3a40; border-radius: 6px;
+    padding: 7px 10px; text-align: left; font-weight: 600; }
+QPushButton#sectionToggle:hover { background: #313136; }
+QPushButton#sectionToggle:checked { background: #29292d; border-color: #4a4a52;
+    border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+QFrame#subPanel { background: #29292d; border: 1px solid #4a4a52; border-top: none;
+    border-bottom-left-radius: 6px; border-bottom-right-radius: 6px; }
+QLabel#groupTitle { color: %(a)s; font-size: 11px; font-weight: 700; padding-top: 4px; }
+QPushButton#chip[on="true"] { background: #4a3540; border-color: %(a)s; color: white; }
 """ % {"a": ACCENT}
 
 
@@ -313,7 +322,7 @@ class FrameViewer(QtWidgets.QWidget):
         self.frame_lbl.setText("")
 
     def add(self, frame, path):
-        self.frames[frame] = path
+        self.frames[frame] = launcher.display_path(path)
         self._cache.pop(frame, None)
         keys = sorted(self.frames)
         self.slider.setRange(0, len(keys) - 1)
@@ -324,10 +333,8 @@ class FrameViewer(QtWidgets.QWidget):
         self.clear(tr("Your render appears here"))
         if not os.path.isdir(folder):
             return 0
-        for name in sorted(os.listdir(folder)):
-            parts = name.split(".")
-            if name.startswith("toon.") and name.endswith(".png") and len(parts) == 3 and parts[1].isdigit():
-                self.frames[int(parts[1])] = os.path.join(folder, name)
+        for n, path in launcher.frame_files(folder).items():
+            self.frames[n] = launcher.display_path(path)
         if self.frames:
             self.slider.setRange(0, len(self.frames) - 1)
             self._show_index(0)
@@ -946,6 +953,8 @@ class ToonBridgePanel(MayaQWidgetDockableMixin, QtWidgets.QWidget):
         while self.issue_box.count():
             w = self.issue_box.takeAt(0).widget()
             if w:
+                w.hide()                 # gone now: deleteLater waits for the event loop, and until then
+                w.setParent(None)        # the old row stays painted over the card
                 w.deleteLater()
         issues = [r for r in self.results if r.status != preflight.OK]
         errors = preflight.blocking(self.results)
@@ -1043,6 +1052,7 @@ class ToonBridgePanel(MayaQWidgetDockableMixin, QtWidgets.QWidget):
             for b in g.buttons():
                 b.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Fixed)
         form.addRow(tr("Quality"), q_w)
+        self.quality_group.idToggled.connect(lambda _i, on: on and self._update_range_label())
         self.live_chk = QtWidgets.QCheckBox(tr("Live light sync"))
         self.live_chk.setToolTip(tr("Watch the Maya lights. When you change one (colour, intensity, shadows, angle,\n"
                                     "cone, visibility, position...), the current frame re-renders in Blender with\n"
@@ -1093,14 +1103,18 @@ class ToonBridgePanel(MayaQWidgetDockableMixin, QtWidgets.QWidget):
         self.status_lbl.setProperty("muted", True)
         card.body.addWidget(self.status_lbl)
 
-        self.adv_btn = QtWidgets.QToolButton()
-        self.adv_btn.setText("▸  " + tr("Advanced settings"))
-        self.adv_btn.setCheckable(True)
-        self.adv_btn.setStyleSheet("QToolButton{color:#9a979f;border:none;background:transparent;}")
+        self.render_settings = render_settings.RenderSettings()
+        self.render_settings.changed.connect(self._update_range_label)
+        card.body.addSpacing(4)
+        card.body.addWidget(self.render_settings)
+
+        self.adv_btn = render_settings.section_toggle("  " + tr("Lines, print and output"))
         self.adv_btn.toggled.connect(self._toggle_advanced)
         card.body.addWidget(self.adv_btn)
-        self.adv = QtWidgets.QWidget()
+        self.adv = QtWidgets.QFrame()
+        self.adv.setObjectName("subPanel")
         af = QtWidgets.QFormLayout(self.adv)
+        af.setContentsMargins(12, 10, 12, 12)
         af.setLabelAlignment(QtCore.Qt.AlignRight)
         af.setRowWrapPolicy(QtWidgets.QFormLayout.WrapLongRows)
         self.line_combo = Combo()
@@ -1158,27 +1172,23 @@ class ToonBridgePanel(MayaQWidgetDockableMixin, QtWidgets.QWidget):
         self.sel_only_chk = QtWidgets.QCheckBox(tr("Only selected objects"))
         self.sel_only_chk.setToolTip(tr("Send just the Maya selection, e.g. to leave out rig control shapes"))
         af.addRow("", self.sel_only_chk)
-        orow = QtWidgets.QHBoxLayout()
-        self.out_edit = QtWidgets.QLineEdit()
-        ob = QtWidgets.QPushButton("…")
-        ob.setFixedWidth(30)
-        ob.clicked.connect(self.browse_out)
-        orow.addWidget(self.out_edit, 1)
-        orow.addWidget(ob)
-        af.addRow(tr("Output"), orow)
+        self.out_edit = self.render_settings.out_edit     # the folder is chosen in Render settings > File
         self.adv.setVisible(False)
         card.body.addWidget(self.adv)
         return card
 
     def _toggle_advanced(self, on):
         self.adv.setVisible(on)
-        self.adv_btn.setText(("▾" if on else "▸") + "  " + tr("Advanced settings"))
 
     def _update_range_label(self):
         rid = self.range_group.checkedId()
         self.custom_row.setVisible(rid == 2)
         a, b = self.frame_range()
-        self.render_btn.setText(tr("Render frame %d") % a if a == b else tr("Render frames %d–%d") % (a, b))
+        text = tr("Render frame %d") % a if a == b else tr("Render frames %d–%d") % (a, b)
+        _base, (w, h) = exporter.output_size()
+        if self.quality_group.checkedId() == 1:
+            w, h = w // 2, h // 2                    # a quick preview renders at half size
+        self.render_btn.setText("%s   ·   %d×%d" % (text, w, h))
 
     def frame_range(self):
         rid = self.range_group.checkedId()
@@ -1221,9 +1231,7 @@ class ToonBridgePanel(MayaQWidgetDockableMixin, QtWidgets.QWidget):
             self._show_background()
 
     def browse_out(self):
-        d = QtWidgets.QFileDialog.getExistingDirectory(self, tr("Output folder"), self.out_edit.text())
-        if d:
-            self.out_edit.setText(d)
+        if self.render_settings.browse():
             self.load_last_render()
 
     def browse_blender(self):
@@ -1245,6 +1253,13 @@ class ToonBridgePanel(MayaQWidgetDockableMixin, QtWidgets.QWidget):
             return False
         if current_only is not None:
             self.range_group.button(0 if current_only else 1).setChecked(True)
+        matched = styles.follow_materials(self._meshes())
+        if matched:
+            self.refresh_table()
+            self._matched_note = tr("%d part(s) now use the look of the other parts with their material: %s.") % (
+                len(matched), ", ".join(exporter.short_name(t) for t in matched[:4]) + ("…" if len(matched) > 4 else ""))
+        else:
+            self._matched_note = ""
         if not self.run_check():
             if not all(r.fix for r in preflight.blocking(self.results)):
                 self.status(tr("Fix the red items in step 2 first."))
@@ -1383,7 +1398,13 @@ class ToonBridgePanel(MayaQWidgetDockableMixin, QtWidgets.QWidget):
         self._busy(False)
         self.progress.setRange(0, 1)
         self.progress.setValue(1 if ok else 0)
-        self.status(("✔ " + summary) if ok else summary)
+        note = getattr(self, "_matched_note", "")
+        if ok and self.job and self.job.frames:
+            where = os.path.normpath(self.job.frames[-1])
+            self.status("✔ %s  %s%s" % (summary, tr("Saved to %s") % where, ("  " + note) if note else ""))
+        else:
+            self.status(("✔ " + summary) if ok else summary)
+        self._show_saved_to()
         self._show_resume()
         self._write_log()
         self.render_card.set_done(ok)
@@ -1437,7 +1458,38 @@ class ToonBridgePanel(MayaQWidgetDockableMixin, QtWidgets.QWidget):
         for i, b in enumerate([self.ip_btn, self.rv_btn, self.mp4_btn, self.blend_btn, self.folder_btn, self.log_btn]):
             grid.addWidget(b, i // 3, i % 3)
         card.body.addLayout(grid)
+        srow = QtWidgets.QHBoxLayout()
+        srow.setContentsMargins(0, 0, 0, 0)
+        self.saved_lbl = QtWidgets.QLabel("")
+        self.saved_lbl.setWordWrap(True)
+        self.saved_lbl.setProperty("muted", True)
+        self.saved_lbl.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
+        self.copy_path_btn = QtWidgets.QPushButton(tr("Copy path"))
+        self.copy_path_btn.setObjectName("chip")
+        self.copy_path_btn.clicked.connect(self.copy_saved_path)
+        srow.addWidget(self.saved_lbl, 1)
+        srow.addWidget(self.copy_path_btn, 0, QtCore.Qt.AlignTop)
+        card.body.addLayout(srow)
+        self._show_saved_to()
         return card
+
+    def saved_path(self):
+        """The newest rendered frame file of the render shown, or None."""
+        frames = launcher.frame_files(self._frames_dir()) if getattr(self, "last_shot_dir", None) else {}
+        return max(frames.values(), key=os.path.getmtime) if frames else None
+
+    def _show_saved_to(self):
+        if not hasattr(self, "saved_lbl"):
+            return
+        p = self.saved_path()
+        self.saved_lbl.setText(tr("Saved to: %s") % os.path.normpath(p) if p else "")
+        self.copy_path_btn.setVisible(bool(p))
+
+    def copy_saved_path(self):
+        p = self.saved_path()
+        if p:
+            QtWidgets.QApplication.clipboard().setText(os.path.normpath(p))
+            self.status(tr("Copied %s") % os.path.normpath(p))
 
     def _shot_dir(self):
         return getattr(self, "last_shot_dir", None) or self.out_edit.text()
@@ -1452,11 +1504,14 @@ class ToonBridgePanel(MayaQWidgetDockableMixin, QtWidgets.QWidget):
         self.blend_btn.setEnabled(os.path.isfile(os.path.join(self._shot_dir(), "toon_shot.blend")))
 
     def load_last_render(self):
-        """Show frames already on disk for this scene (e.g. rendered last session)."""
-        n = self.viewer.load_folder(os.path.join(self.out_edit.text(), "frames"))
-        self.last_shot_dir = self.out_edit.text() if n else None
+        """Show frames already on disk for this scene (e.g. rendered last session): the newest of the
+        range (frames) and the single frame (current_frame/frames)."""
+        shot_dir, _frames = launcher.newest_render(self.out_edit.text())
+        n = self.viewer.load_folder(os.path.join(shot_dir, "frames")) if shot_dir else 0
+        self.last_shot_dir = shot_dir if n else None
         if n:
             self.status(tr("Showing your last render (%d frames).") % n)
+        self._show_saved_to()
         self._show_resume()
         self._update_result_buttons()
         return n
@@ -1514,7 +1569,10 @@ class ToonBridgePanel(MayaQWidgetDockableMixin, QtWidgets.QWidget):
             out_path, _ = QtWidgets.QFileDialog.getSaveFileName(self, tr("Export MP4"), default, tr("MP4 video (*.mp4)"))
             if not out_path:
                 return None
-        cmd = launcher.video_command(self._frames_dir(), out_path, exporter._fps())
+        frames = launcher.frame_files(self._frames_dir())
+        exr = frames and all(p.lower().endswith(".exr") for p in frames.values())
+        cmd = launcher.video_command(os.path.join(self._frames_dir(), "preview") if exr else self._frames_dir(),
+                                     out_path, exporter._fps())
         self.video_job = launcher.BlenderJob(cmd, self)
         self.video_job.finished.connect(lambda ok, s, p=out_path: self.status(
             ("✔ " + tr("Saved %s") % p) if ok and os.path.isfile(p) else tr("MP4 export failed: %s") % s))
@@ -1523,10 +1581,13 @@ class ToonBridgePanel(MayaQWidgetDockableMixin, QtWidgets.QWidget):
         return self.video_job
 
     def open_folder(self):
+        """Show the frames in Explorer / Finder, with the newest one selected on Windows."""
+        p = self.saved_path()
+        if p and sys.platform.startswith("win"):
+            subprocess.Popen('explorer /select,"%s"' % os.path.normpath(p))
+            return
         d = self._frames_dir()
-        d = d if os.path.isdir(d) else self._shot_dir()
-        opener = "open" if sys.platform == "darwin" else ("explorer" if sys.platform.startswith("win") else "xdg-open")
-        subprocess.Popen([opener, d])
+        render_settings.open_in_explorer(d if os.path.isdir(d) else self._shot_dir())
 
     def open_blend(self):
         blend = os.path.join(self._shot_dir(), "toon_shot.blend")
@@ -1569,7 +1630,7 @@ class ToonBridgePanel(MayaQWidgetDockableMixin, QtWidgets.QWidget):
     # ------------------------------------------------------------------ plumbing
     def status(self, text):
         self.status_lbl.setText(text)
-        print("[Toon Bridge] " + text)
+        say("[Toon Bridge] " + text)
 
     def refresh(self, *_args):
         """Re-read the scene: cameras, style, objects, background, check, last render."""
@@ -1582,12 +1643,13 @@ class ToonBridgePanel(MayaQWidgetDockableMixin, QtWidgets.QWidget):
             self.cam_combo.setCurrentIndex(self.cam_combo.findData(cur))
         self.start_spin.setValue(int(cmds.playbackOptions(query=True, minTime=True)))
         self.end_spin.setValue(int(cmds.playbackOptions(query=True, maxTime=True)))
-        self.out_edit.setText(exporter.default_shot_dir())
+        self.out_edit.setText(exporter.output_root())
         self.style_key = self._scene_style()
         self._show_style(self.style_key)
         self._show_recipe()
         self._show_strength()
         self._show_background()
+        self.render_settings.load()
         self.refresh_table()
         self._update_range_label()
         self.run_check()

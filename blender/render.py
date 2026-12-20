@@ -93,6 +93,53 @@ def materials_for(names, looks, levels=None, light_ref=None):
     return mats
 
 
+def apply_render_options(scene, st, preview=False):
+    """The panel's Render settings that are not resolution or samples (exporter.RENDER_DEFAULTS)."""
+    r = scene.render
+    r.filter_size = max(0.0, min(10.0, float(st.get("filter_px", 1.5))))
+    scene.eevee.shadow_resolution_scale = max(0.1, min(1.0, float(st.get("shadows", 1.0))))
+    r.use_motion_blur = bool(st.get("motion_blur")) and not preview
+    if r.use_motion_blur:
+        r.motion_blur_shutter = max(0.01, float(st.get("shutter", 0.5)))
+    # Frames are drawn and finished as PNG (the ink layer and print effects read PNG), 16-bit whenever the
+    # chosen format keeps more than 8 bits, then written in that format (finish.write_final).
+    fmt, depth = final_format(st)
+    r.image_settings.color_depth = "16" if depth != "8" else "8"
+    say("OPTIONS", "%dx%d" % (r.resolution_x, r.resolution_y), "samples", scene.eevee.taa_render_samples,
+        "filter %.2g" % r.filter_size, "shadows %.2g" % scene.eevee.shadow_resolution_scale,
+        "blur %s" % ("%.2g" % r.motion_blur_shutter if r.use_motion_blur else "off"), fmt, "%s-bit" % depth)
+
+
+FORMAT_DEPTHS = {"PNG": ("8", "16"), "JPEG": ("8",), "TIFF": ("8", "16"), "OPEN_EXR": ("16", "32"), "WEBP": ("8",)}
+
+
+def final_format(st):
+    """(Blender file format, bit depth) of the frames asked for, made valid."""
+    fmt = st.get("file_format", "PNG")
+    fmt = fmt if fmt in FORMAT_DEPTHS else "PNG"
+    depth = str(st.get("color_depth", "8"))
+    return fmt, depth if depth in FORMAT_DEPTHS[fmt] else FORMAT_DEPTHS[fmt][0]
+
+
+def deliver(scene, st, part, path):
+    """Put a finished frame (a PNG) in place as the frame file, in the chosen format."""
+    fmt, depth = final_format(st)
+    if fmt == "PNG":
+        os.replace(part, path)          # already drawn at this depth
+        return
+    finish.write_final(scene, part, path, fmt, depth, quality=int(st.get("quality", 90)),
+                       exr_codec=st.get("exr_codec", "ZIP"), tiff_codec=st.get("tiff_codec", "DEFLATE"),
+                       background=st.get("background", [0.92, 0.91, 0.87]),
+                       preview=preview_path(path) if fmt == "OPEN_EXR" else None)
+    os.remove(part)
+
+
+def preview_path(path):
+    """EXR frames get an 8-bit PNG next to them, in preview/, for Maya's viewer, image plane and MP4."""
+    folder, name = os.path.split(path)
+    return os.path.join(folder, "preview", os.path.splitext(name)[0] + ".png")
+
+
 def style_strength(settings):
     return max(0.0, min(1.0, float(settings.get("style_strength", 1.0))))
 
@@ -697,7 +744,8 @@ def ink_key(shot, args):
     part = {k: v for k, v in shot.items() if k not in ("lights", "lights_updated", "exported", "maya_scene")}
     part["settings"] = {k: v for k, v in shot.get("settings", {}).items() if k not in (
         "background", "ambient", "light_ref", "samples", "misregister_px", "offset_by_depth", "paper", "dots_on",
-        "on_twos", "transparent", "layers")}
+        "on_twos", "transparent", "layers", "shadows", "color_depth", "gpu_backend", "gpu_device", "threads",
+        "file_format", "quality", "exr_codec", "tiff_codec", "output")}
     files = [os.path.join(os.path.dirname(args["shot"]), a) for a in [shot["alembic"]] + shot.get("alembic_extra", [])]
     files.append(shot.get("looks_file") or os.path.join(HERE, "looks.json"))
     stamps = [(os.path.getsize(p), os.path.getmtime(p)) for p in files if os.path.isfile(p)]
@@ -771,6 +819,7 @@ def main():
     strength = style_strength(st)
     samples = 4 if args["preview"] else st.get("samples", 16)
     tm.setup_render(scene, w, h, samples=samples, transparent=st.get("transparent", False))
+    apply_render_options(scene, st, preview=args["preview"])
     if args["preview"]:
         scene.render.resolution_percentage = 50
     tm.setup_world(scene, st.get("background", [0.92, 0.91, 0.87]), ambient)
@@ -833,6 +882,8 @@ def main():
         if on_twos and (f - frames[0]) % 2 == 1 and last:
             # animate "on twos": hold the previous drawing for a second frame
             shutil.copyfile(last, part)
+            if os.path.isfile(preview_path(last)):
+                shutil.copyfile(preview_path(last), preview_path(path))
             for name in LAYER_FILES if layers else ():           # held frames have layers too: no gaps
                 held = os.path.join(layers, name % (f - 1))
                 if os.path.isfile(held):
@@ -861,7 +912,7 @@ def main():
         if by_depth:
             focus = shot["camera"]["frames"].get(str(f), {}).get("focus", 0) * convert.CM_TO_M or subject_depth(scene)
         finish.finish(part, lines, shift, far if by_depth else None, focus, grain, alpha=st.get("transparent", False))
-        os.replace(part, path)
+        deliver(scene, st, part, path)
         last = path
         say("FRAME", f, i + 1, len(frames), path)
     say("DONE", "%.1fs" % (time.time() - t0))

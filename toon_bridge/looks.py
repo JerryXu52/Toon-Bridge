@@ -179,6 +179,71 @@ def objects_with_look(look):
     return [t for t in mesh_transforms() if get_look(t) == look]
 
 
+def material_key(transform):
+    """The Maya shaders an object is painted with (the viewport preview's stand-in is looked past)."""
+    sgs = set()
+    if cmds.attributeQuery(PREVIEW_ORIG_ATTR, node=transform, exists=True) and \
+            cmds.getAttr(transform + "." + PREVIEW_ORIG_ATTR):
+        sgs.add(cmds.getAttr(transform + "." + PREVIEW_ORIG_ATTR))
+    else:
+        for s in cmds.listRelatives(transform, shapes=True, noIntermediate=True, fullPath=True) or []:
+            sgs.update(cmds.listConnections(s, type="shadingEngine") or [])
+    shaders = set()
+    for sg in sgs:
+        shaders.update(cmds.listConnections(sg + ".surfaceShader") or [sg])
+    return tuple(sorted(shaders)) or None
+
+
+def material_looks(transforms):
+    """{material_key: {look: count}} over objects that have a look."""
+    out = {}
+    for t in transforms:
+        look = get_look(t)
+        key = material_key(t) if look else None
+        if key:
+            counts = out.setdefault(key, {})
+            counts[look] = counts.get(look, 0) + 1
+    return out
+
+
+def common_look(counts):
+    """The look most objects with one material use, or None."""
+    if not counts:
+        return None
+    return max(sorted(counts), key=lambda k: counts[k])
+
+
+def material_mismatches(transforms):
+    """{transform: look} for objects whose look differs from the one their material's other parts use.
+
+    Looks picked by hand or by a fix count first: a style's catch-all look on a new panel should
+    follow the paint the artist chose, even when as many parts got the catch-all. Among those
+    votes the most used look wins, and needs at least two parts unless the odd one came from a style."""
+    tags = {t: get_look(t) for t in transforms}
+    keys = {t: material_key(t) for t in transforms if tags[t]}
+    src = {t: get_source(t) for t in keys}
+    chosen, every = {}, {}
+    for t, key in keys.items():
+        if not key:
+            continue
+        for table in ([chosen, every] if src[t] != "style" else [every]):
+            c = table.setdefault(key, {})
+            c[tags[t]] = c.get(tags[t], 0) + 1
+    out = {}
+    for t, key in keys.items():
+        votes = chosen.get(key) or every.get(key)
+        if not votes or (len(votes) < 2 and tags[t] in votes):
+            continue
+        best = common_look(votes)
+        if tags[t] == best:
+            continue
+        if src[t] == "style" and key in chosen:
+            out[t] = best
+        elif votes[best] >= 2 and votes[best] > votes.get(tags[t], 0):
+            out[t] = best
+    return out
+
+
 # ---------------------------------------------------------------- colours
 COLOR_ATTRS = {
     "standardSurface": ("baseColor", "base"),

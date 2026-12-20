@@ -85,6 +85,25 @@ def check_looks(meshes):
     return Result("Looks assigned", OK, tr("every mesh has a look"))
 
 
+def check_material_looks(meshes):
+    """Parts painted with one Maya material but given different looks render in different colours
+    (a white panel with a cyan rim beside white panels without)."""
+    odd = looks_mod.material_mismatches(meshes)
+    if not odd:
+        return Result("Same material, same look", OK, tr("parts that share a material share a look"))
+
+    def fix():
+        by_look = {}
+        for t, look in odd.items():
+            by_look.setdefault(look, []).append(t)
+        for look, ts in by_look.items():
+            looks_mod.assign(look, ts, source="auto")
+    return Result("Same material, same look", WARN,
+                  tr("%d part(s) have a different look from the other parts with their material, so they "
+                     "render in other colours.") % len(odd),
+                  sorted(odd), fix, tr("Match their material"))
+
+
 def check_negative_scale(meshes):
     """Mirrored meshes. They render correctly (tests/limits_smoke.py), so this only informs."""
     bad = []
@@ -150,6 +169,7 @@ def run_all(camera=None, objects=None):
         check_camera(camera),
         check_unique_names(meshes),
         check_looks(meshes),
+        check_material_looks(meshes),
         check_negative_scale(meshes),
         check_lights(),
         check_textures(meshes),

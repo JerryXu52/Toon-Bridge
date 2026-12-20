@@ -3,6 +3,50 @@
 Versions follow [semantic versioning](https://semver.org). How each round was tested and judged is in
 [docs/ITERATIONS.md](docs/ITERATIONS.md).
 
+## 1.5.0 (2026-12-19): render settings, one paint per material, no crash reports
+
+**Added**
+- *Render settings* in step 3, kept with the scene: output size (Maya's, presets from 720p to 4K, square,
+  vertical or custom, with a scale from 25% to 200% that keeps line and dot sizes), anti-aliasing samples with
+  Draft/Good/High/Best, edge softness, shadow detail, motion blur and shutter, which GPU and graphics API Blender
+  renders on, CPU threads, and 8- or 16-bit PNG. When it is folded, its header sums up the choices, and the Render
+  button shows the size it will render at.
+- *Image formats*: PNG (8/16-bit), JPEG, TIFF (8/16-bit, Deflate/LZW), OpenEXR (16-bit half or 32-bit float,
+  ZIP/PIZ/DWAA, linear light for compositing) and WebP, with quality for JPEG and WebP. Frames are still drawn
+  and finished as PNG, then written in the chosen format; EXR frames also get a PNG preview (`frames/preview/`)
+  for the panel's viewer, the image plane and MP4 export. A transparent background in JPEG becomes the
+  background colour.
+- *Where renders go*: Render settings > File > *Save to*: next to the scene, the Maya project's images folder,
+  or a folder you choose, kept with the scene. The folder is shown with an *Open* button, and after a render the
+  status line and the Result card say which file was written (*Copy path*). *Show files* selects the newest
+  frame in Explorer.
+- The GPU list comes from Blender (*Detect*, in the background). On a laptop with an Intel and an NVIDIA GPU the
+  same frame took 21 s on the Intel and 1.2 s on the NVIDIA.
+- Scene check *Same material, same look*: parts painted with one Maya material but given different looks, with a
+  fix that matches them.
+
+**Fixed**
+- *Colours changed when a style was applied.* A style gave new parts its catch-all look (`pop_comic`), whose rim
+  turns most of a surface cyan, while the other parts with the same white paint kept `car_paint`. A style now gives
+  a part the look the other parts with its material use, and every render (panel and `batch.py`) first puts
+  style-picked parts that disagree with their material back in line, so scenes styled before this render right
+  without a visit to the check. Looks picked by hand are never changed.
+- *Renders were hard to find.* A single frame went to a `current_frame` folder the panel never mentioned, the
+  output folder was reset to the default whenever the panel refreshed, and *Show your last render* only looked at
+  frame ranges. The folder is now kept with the scene and shown, and the newest render of either kind is shown.
+- A semi-transparent edge in a 16-bit frame came out too bright: Blender keeps float pixels premultiplied.
+- *Autodesk error reports popped up after batch renders and tests*, although nothing failed: the scripts ended
+  with `os._exit()` while Maya was still running, which crashes Maya 2027 on exit. They now shut Maya down first
+  (`toon_bridge/standalone.py`).
+- On a Chinese-language Windows console, a status message with ✔ stopped the end of a render.
+- 16-bit frames came out darker, and as 8-bit, after the print effects pass: Blender reads a 16-bit PNG as linear
+  light.
+- An issue row the check had removed stayed drawn over the step 2 card until Maya got round to deleting it.
+- The Look Editor test no longer needs `QtTest`, which Maya 2027 for Windows does not include.
+
+**Changed**
+- *Advanced settings* is now *Lines, print and output*. Both folding sections have a drawn arrow and a frame.
+
 ## 1.4.0 (2026-12-19): Windows, scale models, every camera
 
 Tested on Windows 11 with Maya 2027.2 and Blender 5.3.1, on a 438-mesh scale-model car.

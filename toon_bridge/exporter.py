@@ -321,6 +321,102 @@ def set_scene_background(rgb):
     cmds.setAttr(BG_ATTR, *rgb, type="float3")
 
 
+# ---------------------------------------------------------------- render options
+RENDER_ATTR = "defaultRenderGlobals.toonRender"
+RENDER_DEFAULTS = {
+    "size": "maya",          # "maya" = Maya's Render Settings, or [width, height]
+    "percent": 100,          # scale of that size; lines and dots scale with it
+    "samples": 16,           # EEVEE anti-aliasing samples
+    "filter_px": 1.5,        # pixel filter: lower is sharper, higher is softer
+    "shadows": 1.0,          # shadow map resolution scale (0.25 low .. 1 high)
+    "motion_blur": False,
+    "shutter": 0.5,          # in frames
+    "file_format": "PNG",    # PNG | JPEG | TIFF | OPEN_EXR | WEBP (FORMATS)
+    "color_depth": "8",      # bits per channel the format offers: PNG/TIFF 8 or 16, EXR 16 (half) or 32
+    "quality": 90,           # JPEG and WebP
+    "exr_codec": "ZIP",      # ZIP (lossless), PIZ (lossless, grainy pictures), DWAA (lossy, small), NONE
+    "tiff_codec": "DEFLATE", # DEFLATE, LZW, NONE
+    "output": "scene",       # "scene" (toon_bridge next to the scene), "project" (the Maya project's images), or a folder
+    "gpu_backend": "auto",   # "auto" | "vulkan" | "opengl"
+    "gpu_device": "",        # Vulkan device id from `blender --gpu-device help`; "" = Blender's choice
+    "threads": 0,            # CPU threads for lines and scene set-up; 0 = all
+}
+
+
+# file_format -> (extension, bit depths offered, keeps transparency)
+FORMATS = {
+    "PNG": ("png", ["8", "16"], True),
+    "JPEG": ("jpg", ["8"], False),
+    "TIFF": ("tif", ["8", "16"], True),
+    "OPEN_EXR": ("exr", ["16", "32"], True),
+    "WEBP": ("webp", ["8"], True),
+}
+FRAME_PREFIX = "toon"
+
+
+def frame_pattern(options=None):
+    """Where frames go inside a shot folder, e.g. frames/toon.####.exr."""
+    o = options or render_options()
+    ext = FORMATS.get(o.get("file_format"), FORMATS["PNG"])[0]
+    return "frames/%s.####.%s" % (FRAME_PREFIX, ext)
+
+
+def project_images_dir():
+    """The Maya project's images folder (Project Window > Images), or None without a project."""
+    try:
+        root = cmds.workspace(query=True, rootDirectory=True)
+        rule = cmds.workspace(fileRuleEntry="images") or "images"
+    except RuntimeError:
+        return None
+    if not root:
+        return None
+    return os.path.normpath(rule if os.path.isabs(rule) else os.path.join(root, rule))
+
+
+def output_root(options=None):
+    """The folder a render of this scene writes into (its shot.json, frames/, ...)."""
+    o = options or render_options()
+    where = o.get("output") or "scene"
+    if where == "scene":
+        return os.path.normpath(default_shot_dir())
+    base = os.path.basename(default_shot_dir())          # the scene's name
+    if where == "project":
+        images = project_images_dir()
+        return os.path.normpath(os.path.join(images, "toon_bridge", base)) if images else \
+            os.path.normpath(default_shot_dir())
+    return os.path.normpath(where)
+
+
+def render_options():
+    """The scene's render options (saved with the scene), filled in with the defaults."""
+    out = dict(RENDER_DEFAULTS)
+    text = cmds.getAttr(RENDER_ATTR) if cmds.objExists(RENDER_ATTR) else ""
+    if text:
+        try:
+            out.update({k: v for k, v in json.loads(text).items() if k in RENDER_DEFAULTS})
+        except ValueError:
+            pass
+    return out
+
+
+def set_render_options(options):
+    """Keep only what differs from the defaults, so new defaults reach old scenes."""
+    if not cmds.objExists(RENDER_ATTR):
+        cmds.addAttr("defaultRenderGlobals", longName="toonRender", dataType="string")
+    diff = {k: v for k, v in (options or {}).items() if k in RENDER_DEFAULTS and RENDER_DEFAULTS[k] != v}
+    cmds.setAttr(RENDER_ATTR, json.dumps(diff) if diff else "", type="string")
+
+
+def output_size(options=None):
+    """((width, height) before the percentage, (width, height) rendered). Rendered sizes are even,
+    which H.264 video needs."""
+    o = options or render_options()
+    base = _resolution() if o.get("size", "maya") == "maya" else [int(v) for v in o["size"]]
+    pct = max(1, int(o.get("percent", 100)))
+    out = [max(2, int(round(v * pct / 100.0 / 2.0)) * 2) for v in base]
+    return tuple(base), tuple(out)
+
+
 def alembic_roots(transforms):
     """Drop transforms whose ancestor is already exported (it comes along)."""
     chosen = set(transforms)
@@ -454,7 +550,15 @@ def export_shot(camera, start, end, shot_dir=None, settings=None, objects=None, 
         st["background"] = bg
     st["style_strength"] = scene_strength()
     st["light_ref"] = light_ref()
+    ropts = render_options()
+    st.update(ropts)
     st.update(settings or {})
+    base, size = output_size(ropts)
+    if size != base and not st.get("reference_height"):
+        st["reference_height"] = base[1]      # a 50% test keeps the final's line and dot sizes
+    cam = camera_data(camera, frames)
+    if ropts.get("size", "maya") != "maya":
+        cam["device_aspect"] = size[0] / float(size[1])     # Maya's own aspect belongs to Maya's size
     shot = {
         "version": 1,
         "maya_scene": cmds.file(query=True, sceneName=True),
@@ -462,12 +566,12 @@ def export_shot(camera, start, end, shot_dir=None, settings=None, objects=None, 
         "frame_start": start,
         "frame_end": end,
         "fps": _fps(),
-        "resolution": _resolution(),
+        "resolution": list(size),
         "alembic": "scene.abc",
         "alembic_extra": extra,          # instance copies whose names clash with scene.abc's
 
-        "output": "frames/toon.####.png",
-        "camera": camera_data(camera, frames),
+        "output": frame_pattern(ropts),
+        "camera": cam,
         "lights": light_data(frames),
         "objects": obj_info,
         "settings": st,

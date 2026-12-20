@@ -19,7 +19,7 @@ sys.path.insert(0, REPO)
 from toon_bridge import i18n  # noqa: E402
 
 PKG = os.path.join(REPO, "toon_bridge")
-FILES = ["ui.py", "menu.py", "look_editor.py", "graph_editor.py", "preflight.py", "launcher.py",
+FILES = ["ui.py", "render_settings.py", "menu.py", "look_editor.py", "graph_editor.py", "preflight.py", "launcher.py",
          os.path.join("..", "demo", "autoplay_demo.py")]
 PLACEHOLDER = re.compile(r"%[-+ #0]*\d*(?:\.\d+)?[sdfr%]")
 
@@ -64,6 +64,11 @@ def source_strings():
     keys.update([_assigned(le, "STR")[1], _assigned(le, "MULT")[1], _assigned(le, "FULL_HINT")])
     keys.update(["Duplicate", "New", "Rename", "Delete"])          # look library buttons, tr(text)
     keys.update(label for label, _f in _assigned(_tree("menu.py"), "DEMOS"))
+    rs = _tree("render_settings.py")
+    for var in ("SIZES", "SHADOWS", "SAMPLE_PRESETS", "EXR_CODECS", "TIFF_CODECS", "OUTPUTS"):
+        keys.update(label for label, _v in _assigned(rs, var))
+    keys.update(tip for _l, _f, tip in _assigned(rs, "FORMAT_LABELS"))     # shown as tr(tip)
+    keys.update(_assigned(rs, "DEPTH_LABELS").values())
     styles = _assigned(_tree("styles.py"), "STYLES")
     keys.update(s[k] for s in styles.values() for k in ("label", "blurb"))
     with open(os.path.join(REPO, "blender", "looks.json"), encoding="utf-8") as f:

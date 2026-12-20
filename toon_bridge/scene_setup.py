@@ -69,10 +69,13 @@ def scene_settings():
 
 def last_render_of(scene_path):
     """shot.json of the newest Toon Bridge render of a Maya file, or None."""
-    root = os.path.join(os.path.dirname(scene_path), "toon_bridge",
-                        os.path.splitext(os.path.basename(scene_path))[0])
-    found = [p for p in (os.path.join(root, "current_frame", "shot.json"), os.path.join(root, "shot.json"))
-             if os.path.isfile(p)]
+    name = os.path.splitext(os.path.basename(scene_path))[0]
+    roots = [os.path.join(os.path.dirname(scene_path), "toon_bridge", name)]
+    images = exporter.project_images_dir()                # Render settings > Save to > Maya project
+    if images:
+        roots.append(os.path.join(images, "toon_bridge", name))
+    found = [p for root in roots for p in (os.path.join(root, "current_frame", "shot.json"),
+                                            os.path.join(root, "shot.json")) if os.path.isfile(p)]
     return max(found, key=os.path.getmtime) if found else None
 
 

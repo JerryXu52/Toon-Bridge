@@ -202,4 +202,5 @@ if __name__ == "__main__":
     maya.standalone.initialize()
     build(save=True)
     sys.stdout.flush()
-    os._exit(0)
+    from toon_bridge.standalone import quit_mayapy
+    quit_mayapy(0)  # shuts Maya down first: os._exit alone crashes it (standalone.py)

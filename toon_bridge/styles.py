@@ -79,11 +79,19 @@ def plan(style_key, transforms, overwrite=False):
     are re-styled. Looks picked by hand are kept unless overwrite.
     """
     from . import looks as looks_mod     # Maya-only; styles.py is also read by Blender scripts
+    restyle = [t for t in transforms
+               if overwrite or not (looks_mod.get_look(t) and looks_mod.get_source(t) == "hand")]
+    # A part painted with the same material as parts whose look is kept takes their look: one
+    # white body is one paint, so a new panel does not get the style's catch-all look beside it.
+    # Votes come from the whole scene, so "Use … looks" on a few untagged parts sees the rest.
+    kept = set(looks_mod.mesh_transforms()) - set(restyle) if not overwrite else set()
+    by_material = looks_mod.material_looks(kept) if kept else {}
     out = []
-    for t in transforms:
-        if not overwrite and looks_mod.get_look(t) and looks_mod.get_source(t) == "hand":
-            continue
-        new = look_for(style_key, t)
+    for t in restyle:
+        new = None
+        if role_of(t) == "default":
+            new = looks_mod.common_look(by_material.get(looks_mod.material_key(t)))
+        new = new or look_for(style_key, t)
         if looks_mod.get_look(t) != new:
             out.append((t, new))
     return out
@@ -99,3 +107,21 @@ def apply(style_key, transforms, overwrite=False):
     for look, ts in by_look.items():
         looks_mod.assign(look, ts, source="style")
     return len(changes)
+
+
+def follow_materials(transforms):
+    """Give parts whose look a style picked the look the other parts of their material use.
+
+    Runs before each render, so a scene styled before this rule existed renders right without a
+    trip to the scene check. Looks picked by hand are left alone (the check still points them out).
+    Returns the transforms that changed.
+    """
+    from . import looks as looks_mod
+    odd = {t: look for t, look in looks_mod.material_mismatches(transforms).items()
+           if looks_mod.get_source(t) == "style"}
+    by_look = {}
+    for t, look in odd.items():
+        by_look.setdefault(look, []).append(t)
+    for look, ts in by_look.items():
+        looks_mod.assign(look, ts, source="style")
+    return sorted(odd)

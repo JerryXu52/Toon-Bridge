@@ -120,7 +120,7 @@ panel.refresh_table()
 
 cmds.currentTime(40)
 panel._time_changed()        # in the GUI a timeChanged scriptJob calls this; mayapy has no scriptJobs
-check("render button names the frame", panel.render_btn.text() == "Render frame 40")
+check("render button names the frame and size", panel.render_btn.text().startswith("Render frame 40   ·   "))
 started = panel.render(current_only=True, ask=False)
 res = wait(panel.job)
 png = os.path.join(out, "current_frame", "frames", "toon.0040.png")
@@ -154,7 +154,7 @@ panel.paper_spin.setValue(0)
 panel.range_group.button(2).setChecked(True)
 panel.start_spin.setValue(37)
 panel.end_spin.setValue(40)
-check("custom range label", panel.render_btn.text() == "Render frames 37–40")
+check("custom range label", panel.render_btn.text().startswith("Render frames 37–40"))
 panel.render(ask=False)
 res = wait(panel.job)
 check("render a range: 4 frames", res.get("ok") and len(panel.viewer.frames) == 4)
@@ -207,6 +207,41 @@ panel.refresh()                       # what opening the scene again does
 panel.out_edit.setText(out)           # (refresh resets Output to the scene's default folder)
 check("last render reloads", panel.load_last_render() == 4)
 
+# Render settings: saved in the scene, shown on the button, sent to Blender
+from toon_bridge import exporter, render_settings  # noqa: E402
+rs = panel.render_settings
+rs.size_combo.setCurrentIndex(rs.size_combo.findData([1280, 720]))
+rs.pct_combo.setCurrentIndex(rs.pct_combo.findData(50))
+rs.blur_chk.setChecked(True)
+check("render settings are kept in the scene", exporter.render_options()["size"] == [1280, 720]
+      and exporter.render_options()["percent"] == 50 and exporter.render_options()["motion_blur"])
+check("output size follows them", exporter.output_size() == ((1280, 720), (640, 360)))
+check("render button shows the size", panel.render_btn.text().endswith("640×360"))
+check("folded header sums them up", "640×360" in rs.toggle_btn.text())
+rs.size_combo.setCurrentIndex(rs.size_combo.findData("custom"))
+check("custom size starts from the size shown", (rs.w_spin.value(), rs.h_spin.value()) == (1280, 720))
+rs.swap_btn.click()
+check("swap width and height", exporter.render_options()["size"] == [720, 1280])
+rs.reset()
+check("reset to defaults", exporter.render_options() == exporter.RENDER_DEFAULTS and not rs.custom_w.isVisibleTo(rs))
+check("the check compares looks per material", any(r.title == "Same material, same look" for r in panel.results))
+rs.format_combo.setCurrentIndex(rs.format_combo.findData("OPEN_EXR"))
+check("EXR offers half and full float", [rs.depth_combo.itemData(i) for i in range(rs.depth_combo.count())] == ["16", "32"]
+      and not rs.codec_combo.isHidden() and rs.quality_spin.isHidden())         # (the section is folded)
+check("EXR frames are named .exr", exporter.frame_pattern() == "frames/toon.####.exr")
+rs.format_combo.setCurrentIndex(rs.format_combo.findData("JPEG"))
+check("JPEG shows quality, not compression", not rs.quality_spin.isHidden() and rs.codec_combo.isHidden())
+rs.output_combo.setCurrentIndex(rs.output_combo.findData("project"))
+check("save to the Maya project's images folder", panel.out_edit.text() == exporter.output_root()
+      and os.path.join("images", "toon_bridge") in panel.out_edit.text())
+rs._set_custom(out)
+check("a chosen folder is kept in the scene", exporter.render_options()["output"] == os.path.normpath(out))
+panel.refresh()
+check("...and survives a refresh", os.path.normpath(panel.out_edit.text()) == os.path.normpath(out))
+check("the Result card says where the frames are", panel.saved_lbl.text().endswith(".png"))
+rs.reset()
+panel.out_edit.setText(out)
+
 if "--shot" in sys.argv:
     dst = os.path.join(REPO, sys.argv[sys.argv.index("--shot") + 1])
     panel.range_group.button(0).setChecked(True)
@@ -230,4 +265,5 @@ if "--shot" in sys.argv:
 cmds.unloadPlugin("toonBridge")
 check("plug-in unloads", not cmds.pluginInfo("toonBridge", query=True, loaded=True))
 print("UI SMOKE:", "PASS" if ok else "FAIL", flush=True)
-os._exit(0 if ok else 1)
+from toon_bridge.standalone import quit_mayapy
+quit_mayapy(0 if ok else 1)  # shuts Maya down first: os._exit alone crashes it (standalone.py)

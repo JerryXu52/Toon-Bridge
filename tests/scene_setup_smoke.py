@@ -95,4 +95,5 @@ check("line choice survives save and reopen", panel.settings()["line_mode"] == "
 panel.choose_style("cel", apply=False)
 check("choosing a style replaces the recipe", "reference_height" not in panel.settings())
 print("ALL OK" if ok else "FAILED", flush=True)
-os._exit(0 if ok else 1)
+from toon_bridge.standalone import quit_mayapy
+quit_mayapy(0 if ok else 1)  # shuts Maya down first: os._exit alone crashes it (standalone.py)

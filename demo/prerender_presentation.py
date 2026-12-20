@@ -118,7 +118,8 @@ def main():
         print("blender exit", code, [l for l in lines if "WARN" in l or "ERROR" in l][:10], flush=True)
     print("FRAMES", os.path.join(shot_dir, "frames"), flush=True)
     sys.stdout.flush()
-    os._exit(0)       # mayapy only: skips Maya's slow shutdown
+    from toon_bridge.standalone import quit_mayapy
+    quit_mayapy(0)  # shuts Maya down first: os._exit alone crashes it (standalone.py)
 
 
 if __name__ == "__main__":
