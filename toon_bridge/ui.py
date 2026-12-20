@@ -99,6 +99,36 @@ class Combo(_NoWheelMixin, QtWidgets.QComboBox):
         self._no_wheel_init()
 
 
+LOOK_ROLE = QtCore.Qt.UserRole + 2      # a row's own look in the object list (None: none / the object's)
+
+
+class LookDelegate(QtWidgets.QStyledItemDelegate):
+    """Look column of the object list: text and a swatch on every row, a dropdown only while one is changed.
+
+    One QComboBox per row (31 looks each) made the list take 7 s to rebuild in a 430-object scene,
+    freezing Maya on every refresh. The dropdown now exists only for the row that was clicked.
+    """
+
+    def __init__(self, panel):
+        super().__init__(panel.obj_table)
+        self.panel = panel
+
+    def createEditor(self, parent, option, index):
+        combo = self.panel.row_editor(self.panel.obj_table.itemFromIndex(index))
+        combo.setParent(parent)
+        QtCore.QTimer.singleShot(0, combo.showPopup)          # one click opens the list
+        return combo
+
+    def setEditorData(self, editor, index):
+        pass                                                   # row_editor already chose the current look
+
+    def setModelData(self, editor, model, index):
+        pass                                                   # the change is applied as it is picked
+
+    def updateEditorGeometry(self, editor, option, index):
+        editor.setGeometry(option.rect)
+
+
 class SpinBox(_NoWheelMixin, QtWidgets.QSpinBox):
     def __init__(self, *a, **k):
         super().__init__(*a, **k)
@@ -546,6 +576,10 @@ class ToonBridgePanel(MayaQWidgetDockableMixin, QtWidgets.QWidget):
         self.obj_table.itemSelectionChanged.connect(self._table_to_maya_selection)
         self.obj_table.itemDoubleClicked.connect(
             lambda it, _c: self.open_look_editor(self._row_look(it)))
+        # The Look column is text; a dropdown appears only on the row being changed (see LookDelegate)
+        self.obj_table.setEditTriggers(QtWidgets.QAbstractItemView.NoEditTriggers)
+        self.obj_table.setItemDelegateForColumn(1, LookDelegate(self))
+        self.obj_table.itemClicked.connect(lambda it, col: col == 1 and self.obj_table.editItem(it, 1))
         self.obj_table.setToolTip(tr("Double-click an object to edit its look"))
         card.body.addWidget(self.obj_table)
 
@@ -732,23 +766,38 @@ class ToonBridgePanel(MayaQWidgetDockableMixin, QtWidgets.QWidget):
         return looks_mod.mesh_transforms(self._selected_objects())
 
     def refresh_table(self):
+        """Rebuild the object list. Rows are plain items: in a 430-object car scene, a real dropdown on
+        every row took 7 s to build and froze Maya each time the list was refreshed."""
         self._building_table = True
+        self.obj_table.setUpdatesEnabled(False)
         self.obj_table.clear()
-        for t in looks_mod.mesh_transforms():
-            it = QtWidgets.QTreeWidgetItem([exporter.short_name(t), "", "%d%%" % round(looks_mod.get_strength(t) * 100)])
+        meshes = looks_mod.mesh_transforms()
+        strengths = looks_mod.strengths(meshes)
+        items = []
+        for t in meshes:
+            it = QtWidgets.QTreeWidgetItem([exporter.short_name(t), "", "%d%%" % round(strengths[t] * 100)])
             it.setData(0, QtCore.Qt.UserRole, t)
             it.setToolTip(0, t)
-            self.obj_table.addTopLevelItem(it)
-            look = looks_mod.get_look(t)
-            combo = self._look_combo(look)
-            if not look:
-                combo.insertItem(0, tr("— none —"), None)
-                combo.setCurrentIndex(0)
-            combo.currentIndexChanged.connect(lambda _i, tt=t, c=combo: self._row_look_changed(tt, c))
-            self.obj_table.setItemWidget(it, 1, combo)
+            it.setFlags(it.flags() | QtCore.Qt.ItemIsEditable)
+            self._show_row_look(it, looks_mod.get_look(t))
+            items.append(it)
+        self.obj_table.addTopLevelItems(items)
+        for it, t in zip(items, meshes):
             self._material_rows(it, t)
+        self.obj_table.setUpdatesEnabled(True)
         self._building_table = False
         self._filter_table(self.obj_filter.text())
+
+    def _show_row_look(self, item, look):
+        """Show a row's own look (None: no look, or for a material row, the object's) as text and a swatch."""
+        item.setData(1, LOOK_ROLE, look)
+        if look and look in self.looks:
+            item.setText(1, tr(self.looks[look].get("label", look)))
+            item.setIcon(1, _swatch(self.looks[look]))
+        else:
+            item.setText(1, (tr("— the object's look —") if item.data(0, QtCore.Qt.UserRole + 1) else
+                             tr("— none —")) if not look else look)
+            item.setIcon(1, QtGui.QIcon())
 
     def _material_rows(self, item, transform):
         """One row per material under a mesh that mixes materials, each with its own look."""
@@ -760,15 +809,30 @@ class ToonBridgePanel(MayaQWidgetDockableMixin, QtWidgets.QWidget):
             row.setData(0, QtCore.Qt.UserRole, transform)
             row.setData(0, QtCore.Qt.UserRole + 1, sg)
             row.setToolTip(0, tr("The faces with this material. Its look applies on every mesh that mixes materials."))
+            row.setFlags(row.flags() | QtCore.Qt.ItemIsEditable)
             item.addChild(row)
-            own = looks_mod.get_look(sg)
-            combo = self._look_combo(own)
-            combo.insertItem(0, tr("— the object's look —"), None)
-            if not own:
-                combo.setCurrentIndex(0)
-            combo.currentIndexChanged.connect(lambda _i, s=sg, c=combo: self._material_look_changed(s, c))
-            self.obj_table.setItemWidget(row, 1, combo)
+            self._show_row_look(row, looks_mod.get_look(sg))
         item.setExpanded(bool(parts))
+
+    def row_editor(self, item):
+        """The dropdown for one row of the object list (opens it if needed). Used by LookDelegate."""
+        combo = self._look_combo(item.data(1, LOOK_ROLE))
+        sg = item.data(0, QtCore.Qt.UserRole + 1)
+        if sg or not item.data(1, LOOK_ROLE):
+            combo.insertItem(0, tr("— the object's look —") if sg else tr("— none —"), None)
+            if not item.data(1, LOOK_ROLE):
+                combo.setCurrentIndex(0)
+
+        def changed(_i):
+            look = combo.currentData()
+            if sg:
+                self._material_look_changed(sg, combo)
+            else:
+                self._row_look_changed(item.data(0, QtCore.Qt.UserRole), combo)
+            if look or sg:
+                self._show_row_look(item, look)
+        combo.currentIndexChanged.connect(changed)
+        return combo
 
     def _material_look_changed(self, sg, combo):
         if self._building_table:

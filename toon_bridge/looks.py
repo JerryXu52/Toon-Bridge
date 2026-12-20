@@ -40,6 +40,28 @@ def mesh_transforms(nodes=None):
     return out
 
 
+def instance_copies(transforms):
+    """The other visible places an instanced mesh appears: {copy's transform path: original transform}.
+
+    mesh_transforms() lists each mesh once, under its first path, so a car half mirrored as an
+    instance (scale -1) was never exported. The copies share the original's look and colours.
+    """
+    chosen, out = set(transforms), {}
+    for t in transforms:
+        shapes = cmds.listRelatives(t, shapes=True, noIntermediate=True, fullPath=True, type="mesh") or []
+        if not shapes:
+            continue
+        paths = cmds.ls(shapes[0], allPaths=True, long=True) or []
+        if len(paths) < 2:
+            continue
+        visible = set(cmds.ls(paths, visible=True, long=True) or [])
+        for p in paths:
+            copy = p.rsplit("|", 1)[0]
+            if p in visible and copy not in chosen and copy not in out:
+                out[copy] = t
+    return out
+
+
 def get_look(transform):
     if cmds.attributeQuery(LOOK_ATTR, node=transform, exists=True):
         return cmds.getAttr(transform + "." + LOOK_ATTR) or None
@@ -112,6 +134,19 @@ def get_strength(transform):
         if cmds.attributeQuery(OBJECT_STRENGTH_ATTR, node=node, exists=True):
             return cmds.getAttr(node + "." + OBJECT_STRENGTH_ATTR)
     return 1.0
+
+
+def strengths(transforms):
+    """get_strength for many objects at once: one scene query instead of one per object and parent."""
+    owners = {}
+    for node in cmds.ls("*." + OBJECT_STRENGTH_ATTR, objectsOnly=True, long=True, recursive=True) or []:
+        owners[node] = cmds.getAttr(node + "." + OBJECT_STRENGTH_ATTR)
+    out = {}
+    for t in transforms:
+        parts = t.split("|")
+        out[t] = next((owners["|".join(parts[:i])] for i in range(len(parts), 1, -1)
+                       if "|".join(parts[:i]) in owners), 1.0)
+    return out
 
 
 WELD_ATTR = "toonWeldGroup"        # objects sharing a group are joined in Blender, seams welded

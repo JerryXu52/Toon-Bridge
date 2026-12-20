@@ -45,6 +45,42 @@ class ConvertTest(unittest.TestCase):
     def test_sun(self):
         self.assertAlmostEqual(convert.sun_strength(1.0), math.pi)
 
+    CAM = {"h_aperture": 1.41732, "v_aperture": 0.94488, "film_fit": convert.FIT_HORIZONTAL}
+
+    def test_film_old_shot_unchanged(self):
+        # a shot.json from before 1.4 has none of the new keys: the same sensor as sensor() gives
+        f = convert.film(self.CAM, 1920, 1080)
+        self.assertEqual(f["sensor_fit"], "HORIZONTAL")
+        self.assertAlmostEqual(f["sensor_width"], 1.41732 * 25.4)
+        self.assertEqual((f["shift_x"], f["shift_y"]), (0.0, 0.0))
+        self.assertNotIn("ortho_scale", f)
+
+    def test_film_scales(self):
+        base = convert.film(self.CAM, 1920, 1080)["sensor_width"]
+        for key, value, factor in (("squeeze", 1.5, 1.5), ("camera_scale", 1.4, 1.4), ("post_scale", 2.0, 0.5)):
+            got = convert.film(dict(self.CAM, **{key: value}), 1920, 1080)["sensor_width"]
+            self.assertAlmostEqual(got, base * factor, msg=key)
+
+    def test_film_offset_is_a_share_of_the_fitted_side(self):
+        f = convert.film(dict(self.CAM, film_offset=[1.41732 / 4, -1.41732 / 10]), 1920, 1080)
+        self.assertAlmostEqual(f["shift_x"], 0.25)
+        self.assertAlmostEqual(f["shift_y"], -0.1)
+
+    def test_film_translate_unit_is_half_the_width(self):
+        f = convert.film(dict(self.CAM, film_translate=[1.0, 1.0]), 1920, 1080)
+        self.assertAlmostEqual(f["shift_x"], 0.5)
+        self.assertAlmostEqual(f["shift_y"], 0.5)
+
+    def test_ortho_width_cm_to_m(self):
+        f = convert.film(dict(self.CAM, ortho=True, ortho_width=40.0), 1920, 1080)
+        self.assertAlmostEqual(f["ortho_scale"], 0.4)
+
+    def test_pixel_aspect(self):
+        self.assertEqual(convert.pixel_aspect(1920, 1080, 1920 / 1080.0), (1.0, 1.0))
+        x, y = convert.pixel_aspect(1920, 1080, 1.0)          # a square picture from 16:9 pixels: tall pixels
+        self.assertEqual(x, 1.0)
+        self.assertAlmostEqual(y, 1920 / 1080.0)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -171,7 +171,18 @@ def import_geometry(shot, shot_dir):
     before = set(bpy.data.objects)
     # Alembic is Y-up; Blender's importer turns it Z-up. scale=0.01: cm -> m.
     bpy.ops.wm.alembic_import(filepath=abc, scale=convert.CM_TO_M, set_frame_range=False)
+    for extra in shot.get("alembic_extra", []):          # instance copies (exporter.export_instance_copies)
+        bpy.ops.wm.alembic_import(filepath=os.path.join(shot_dir, extra), scale=convert.CM_TO_M,
+                                  set_frame_range=False)
     return [o for o in bpy.data.objects if o not in before]
+
+
+def object_info(by_name, name):
+    """shot.json's entry for a Blender object; a renamed instance copy (door_L.001) uses door_L's."""
+    if name in by_name:
+        return by_name[name]
+    base, _, tail = name.rpartition(".")
+    return by_name.get(base, {}) if base and tail.isdigit() else {}
 
 
 def colour_copy(mat, rgb, name):
@@ -258,11 +269,14 @@ def add_smooth(ob, level):
 
 
 def apply_looks(shot, imported, looks, outlines_on, hull=True):
+    """Give every imported mesh its look. Returns the hull outlines to add once the camera exists:
+    [(object, outline material, width in metres as the look sets it)] (see add_hulls)."""
     by_name = {o["name"]: o for o in shot["objects"]}
+    hulls = []
     used = set()
     for ob in imported:
         if ob.type == "MESH":
-            info = by_name.get(ob.name, {})
+            info = object_info(by_name, ob.name)
             used.add(info.get("look", DEFAULT_LOOK))
             used.update(p.get("look", DEFAULT_LOOK) for p in info.get("parts", []))
     used = {u if u in looks else DEFAULT_LOOK for u in used}
@@ -274,7 +288,7 @@ def apply_looks(shot, imported, looks, outlines_on, hull=True):
     for ob in imported:
         if ob.type != "MESH":
             continue
-        info = by_name.get(ob.name, {})
+        info = object_info(by_name, ob.name)
         look = info.get("look", DEFAULT_LOOK)
         if look not in looks:
             say("WARN unknown look", look, "on", ob.name, "-> using", DEFAULT_LOOK)
@@ -313,13 +327,45 @@ def apply_looks(shot, imported, looks, outlines_on, hull=True):
         o = lookdefs.normalize(looks[look])["outline"]
         width = (o.get("width_cm", 0) if o.get("enabled") else 0) * convert.CM_TO_M * scale
         if outlines_on and hull and width > 0:
-            tm.add_outline(ob, mats.get(look + "__outline"), width)
+            hulls.append((ob, mats.get(look + "__outline"), width))
         report.append((ob.name, look))
     for name, look in sorted(report):
         say("LOOK", name, look)
     missing = set(by_name) - {n for n, _ in report}
     for name in sorted(missing):
         say("WARN not found in Alembic:", name)
+    return hulls
+
+
+# The looks' hull widths were tuned on the demo shot, whose camera sees 2.5 m at the subject.
+REFERENCE_VIEW_M = 2.5
+HULL_MAX_SHARE = 0.08        # a hull is never thicker than this share of its own object's size
+
+
+def add_hulls(scene, hulls):
+    """Inverted-hull outlines, as thick on screen as in the demo shot whatever the scene's scale.
+
+    A look's width is in centimetres for a life-size shot. A scale model (a 24 cm car filling the frame)
+    would otherwise get shells 14x too thick: dark copies of panels standing off the car, and small
+    parts such as emblems swallowed by a blob. So the width follows how much the camera sees, and is
+    capped by the object's own size.
+    """
+    if not hulls:
+        return
+    from mathutils import Vector
+    bpy.context.view_layer.update()
+    scene.frame_set(scene.frame_start)
+    k = view_height(scene) / REFERENCE_VIEW_M
+    capped = 0
+    for ob, mat, width in hulls:
+        corners = [ob.matrix_world @ Vector(c) for c in ob.bound_box]
+        size = max(max(c[i] for c in corners) - min(c[i] for c in corners) for i in range(3))
+        w = width * k
+        if size > 0 and w > size * HULL_MAX_SHARE:
+            w = size * HULL_MAX_SHARE
+            capped += 1
+        tm.add_outline(ob, mat, w)
+    say("HULLS", len(hulls), "scale %.3g" % k, "(%d thinned to fit small objects)" % capped if capped else "")
 
 
 def weld_groups(shot, imported, hull):
@@ -387,10 +433,16 @@ def build_camera(shot):
     data = bpy.data.cameras.new(c["name"])
     cam = bpy.data.objects.new(c["name"], data)
     bpy.context.scene.collection.objects.link(cam)
-    fit, sw, sh = convert.sensor(c["h_aperture"], c["v_aperture"], c["film_fit"], w, h)
-    data.sensor_fit = fit
-    data.sensor_width = sw
-    data.sensor_height = sh
+    film = convert.film(c, w, h)     # squeeze, camera scale, post scale, film offset/translate, ortho
+    data.sensor_fit = film["sensor_fit"]
+    data.sensor_width = film["sensor_width"]
+    data.sensor_height = film["sensor_height"]
+    data.shift_x, data.shift_y = film["shift_x"], film["shift_y"]
+    if "ortho_scale" in film:
+        data.type = "ORTHO"
+        data.ortho_scale = film["ortho_scale"]
+    scene = bpy.context.scene
+    scene.render.pixel_aspect_x, scene.render.pixel_aspect_y = convert.pixel_aspect(w, h, c.get("device_aspect"))
     data.clip_start, data.clip_end = convert.clip(c["near"], c["far"])
     for f, v in sorted(c["frames"].items(), key=lambda kv: int(kv[0])):
         key_matrix(cam, convert.matrix(v["matrix"]), int(f))
@@ -646,7 +698,7 @@ def ink_key(shot, args):
     part["settings"] = {k: v for k, v in shot.get("settings", {}).items() if k not in (
         "background", "ambient", "light_ref", "samples", "misregister_px", "offset_by_depth", "paper", "dots_on",
         "on_twos", "transparent", "layers")}
-    files = [os.path.join(os.path.dirname(args["shot"]), shot["alembic"])]
+    files = [os.path.join(os.path.dirname(args["shot"]), a) for a in [shot["alembic"]] + shot.get("alembic_extra", [])]
     files.append(shot.get("looks_file") or os.path.join(HERE, "looks.json"))
     stamps = [(os.path.getsize(p), os.path.getmtime(p)) for p in files if os.path.isfile(p)]
     text = json.dumps([INK_VERSION, part, stamps, args["preview"]], sort_keys=True)
@@ -704,9 +756,11 @@ def main():
     imported = import_geometry(shot, shot_dir)
     say("IMPORTED", len(imported), "objects")
     line_mode = st.get("line_mode", "ink")       # ink | hull | both
-    apply_looks(shot, imported, looks, st.get("outlines", True), hull=line_mode in ("hull", "both"))
+    hulls = apply_looks(shot, imported, looks, st.get("outlines", True), hull=line_mode in ("hull", "both"))
     weld_groups(shot, imported, hull=line_mode in ("hull", "both"))
     build_camera(shot)
+    scene.frame_start, scene.frame_end = shot["frame_start"], shot["frame_end"]
+    add_hulls(scene, hulls)
     ambient = build_lights(shot)
     if not any(ambient):
         ambient = st.get("ambient", [0.04, 0.04, 0.05])
@@ -739,7 +793,9 @@ def main():
     if args["no_render"]:
         return
 
-    pattern = os.path.join(shot_dir, shot.get("output", "frames/toon.####.png"))
+    # normpath: "frames/toon.####.png" joined on Windows gave "...\shot\frames/toon.0040.png", a path
+    # that never equals the one Maya builds, so the panel did not recognise its own frames
+    pattern = os.path.normpath(os.path.join(shot_dir, shot.get("output", "frames/toon.####.png")))
     os.makedirs(os.path.dirname(pattern), exist_ok=True)
     say("TOTAL", len(frames))
     baker = DeformBaker(scene) if scene.render.use_freestyle else None

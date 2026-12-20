@@ -3,6 +3,27 @@
 Versions follow [semantic versioning](https://semver.org). How each round was tested and judged is in
 [docs/ITERATIONS.md](docs/ITERATIONS.md).
 
+## 1.4.0 (2026-12-19): Windows, scale models, every camera
+
+Tested on Windows 11 with Maya 2027.2 and Blender 5.3.1, on a 438-mesh scale-model car.
+
+**Fixed**
+- *3D hull outlines* are as thick on screen as in the demo, whatever the scene's scale. On a 24 cm car they were
+  14x too thick: dark copies of panels stood off the car, and small parts such as emblems became black blobs.
+  A hull is also never thicker than a small share of its own object.
+- *The panel no longer freezes Maya* when the object list refreshes. Each row had its own look dropdown: 7 s per
+  refresh on the 438-mesh car. Looks are now text, and a dropdown opens on the row you click (rebuild 1.35 s →
+  0.17 s on 426 meshes, headless).
+- *Instanced meshes* reach Blender. Only the first copy was exported, so a car half mirrored as an instance was
+  missing.
+- *Camera settings* that move or stretch the picture now match Maya: film offset, film translate, lens squeeze,
+  camera scale, post scale, orthographic cameras and non-square pixels (`tests/camera_cases.py`, each within
+  about 1 px of Maya Software).
+- On Windows the result player stayed empty after a render: Blender's `\r\n` line endings left a `\r` on every
+  frame path.
+- `batch.py` finds the Blender chosen in the panel; mayapy does not load Maya's preferences, so it looked only in
+  the default install folders.
+
 ## 1.3.0 (2026-12-16): production
 
 **Added**

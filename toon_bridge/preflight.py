@@ -71,8 +71,9 @@ def check_unique_names(meshes):
 
 def check_looks(meshes):
     library = looks_mod.load_looks()
-    untagged = [t for t in meshes if not looks_mod.get_look(t)]
-    unknown = [t for t in meshes if looks_mod.get_look(t) and looks_mod.get_look(t) not in library]
+    tags = {t: looks_mod.get_look(t) for t in meshes}            # read once: the check runs on every refresh
+    untagged = [t for t in meshes if not tags[t]]
+    unknown = [t for t in meshes if tags[t] and tags[t] not in library]
     if unknown:
         return Result("Looks assigned", ERROR, tr("%d meshes use a look that is not in the library.") % len(unknown),
                       unknown, lambda: looks_mod.assign(looks_mod.DEFAULT_LOOK, unknown, source="auto"),

@@ -12,8 +12,8 @@ rendering in the background.** You stay in Maya the whole time: pick a style, pr
 - **Control**: style strength for the scene or per object, live light sync, and a node-based Look Editor.
 - **Interface in English, 简体中文 and Español.**
 
-**You need** Autodesk Maya (tested with 2026) and [Blender](https://www.blender.org/download/) 4.2
-or newer (tested with 5.3). Tested on macOS; Windows and Linux are untested.
+**You need** Autodesk Maya (tested with 2026 and 2027) and [Blender](https://www.blender.org/download/) 4.2
+or newer (tested with 5.3). Tested on macOS and Windows; Linux is untested.
 
 **Get it:** download the [latest release](https://github.com/JerryXu52/Toon-Bridge/releases/latest),
 unzip it somewhere permanent, and drag `drag_into_maya.py` into a Maya viewport.
@@ -269,7 +269,8 @@ the shot; `toon_bridge.launcher.build_command(shot_json)` gives the Blender comm
 
 | Check | Result |
 |---|---|
-| `python3 -m unittest discover tests` (conversion maths) | 6/6 pass |
+| `python3 -m unittest discover tests` (conversion maths, graph model, looks, styles, i18n) | 39/39 pass |
+| `mayapy tests/camera_cases.py`: film offset, film translate, lens squeeze, camera scale, post scale, overscan fit, orthographic, non-square pixels, a mirrored instance; Maya Software vs Blender | 9/9: 98–99% of pixels agree, centres within 1.1 px |
 | `blender -b --factory-startup --python tests/light_match_blender.py` | Maya intensity 1.0/0.5/1.5 → Blender 0.500/0.400/0.600, the same as Maya's Lambert result to 3 decimals |
 | `mayapy tests/camera_match.py 36`: Maya Software vs Blender, same frame | **99.20%** of pixels agree on object vs background; the rest are 1-px antialiased edges ([image](docs/images/camera_match_36.png)) |
 | `mayapy tests/run_end_to_end.py --all` | 72/72 frames, 1280×720, rendered in 35 s; PASS |
@@ -278,7 +279,7 @@ the shot; `toon_bridge.launcher.build_command(shot_json)` gives the Blender comm
 | `blender -b --python tests/graph_roundtrip_blender.py` | every library look, plus a graph with a frame, a reroute and a node group: node tree → JSON → rebuilt → identical JSON |
 | `python3 -m unittest tests.test_graph_model` | node-graph editing rules: unique names, connect replaces, removing a node drops its links |
 | `python3 -m unittest tests.test_lookdefs` | every library look fits the template; old formats convert; save/load round-trips |
-| `mayapy tests/ui_smoke.py`: loads the plug-in and drives the real panel | 40/40: plug-in load/unload, style cards assign looks by name, per-object looks, Fix all, render a frame and a range through the background Blender job, viewer follows the timeline, image plane on the camera, Export MP4 |
+| `mayapy tests/ui_smoke.py`: loads the plug-in and drives the real panel | 41/41: plug-in load/unload, style cards assign looks by name, per-object looks, Fix all, render a frame and a range through the background Blender job, viewer follows the timeline, image plane on the camera, Export MP4 |
 | `mayapy tests/scene_setup_smoke.py` | 19/19: match an earlier render, character + vehicle scene (scale, ground, one light setup), strength per scene and per group, normal light level, line choice and strength survive refresh, save and reopen |
 | `python3 tests/test_styles.py` | looks guessed from names use whole words: `Door_Rear` is not an ear, `Headlight` not a head |
 | Live test in Maya 2026 on a 510-mesh car, through the real panel (2026-12-16, [image](docs/images/vehicle_test.jpg)) | strength 40% and 100%, key light halved with live sync, and *Match an earlier render* all render, about 10–15 s per 1920×1080 frame. Render View shows the file's exact pixel values (background 192, 114, 206); before the fix it showed 208, 153, 199 |
@@ -364,7 +365,8 @@ tested on my own skinned demo character.
   (e.g. feet sunk into the ground) can get a stray line; use hull outlines for such shots. Very sharp tips
   (a cone's) lose the last few pixels of their outline.
 * **Viewport preview** is a rough rampShader stand-in, not the EEVEE look.
-* Used with Maya and Blender on macOS only. On Windows and Linux, only the unit tests run.
+* Used with Maya and Blender on macOS and Windows 11 (Maya 2027.2, Blender 5.3.1). On Linux, only the unit
+  tests run.
 
 ## What I'd do next
 

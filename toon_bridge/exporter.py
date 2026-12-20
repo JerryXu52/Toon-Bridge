@@ -121,6 +121,15 @@ def camera_data(cam, frames):
         "film_fit": cmds.getAttr(shape + ".filmFit"),
         "near": cmds.getAttr(shape + ".nearClipPlane"),
         "far": cmds.getAttr(shape + ".farClipPlane"),
+        # the rest of the film settings that move or stretch the picture (convert.film)
+        "squeeze": cmds.getAttr(shape + ".lensSqueezeRatio"),
+        "camera_scale": cmds.getAttr(shape + ".cameraScale"),
+        "post_scale": cmds.getAttr(shape + ".postScale"),
+        "film_offset": [cmds.getAttr(shape + ".horizontalFilmOffset"), cmds.getAttr(shape + ".verticalFilmOffset")],
+        "film_translate": [cmds.getAttr(shape + ".filmTranslateH"), cmds.getAttr(shape + ".filmTranslateV")],
+        "ortho": bool(cmds.getAttr(shape + ".orthographic")),
+        "ortho_width": cmds.getAttr(shape + ".orthographicWidth"),
+        "device_aspect": cmds.getAttr("defaultResolution.deviceAspectRatio"),
         "frames": {},
     }
     for f in frames:
@@ -335,6 +344,46 @@ def export_alembic(roots, start, end, path):
     cmds.AbcExport(j=job)
 
 
+def _unshared_root(path):
+    """The nearest node on `path` that has only this one path: where an instance copy must be exported.
+
+    Given |side_R|door_L, where door_L itself is shared by side_L and side_R, AbcExport writes it at
+    side_L's place (its first path). Exported from side_R, which is not shared, the copy carries
+    side_R's transform (the mirror) and lands where Maya shows it.
+    """
+    parts = path.split("|")
+    for i in range(len(parts), 1, -1):
+        node = "|".join(parts[:i])
+        if len(cmds.ls(node, allPaths=True, long=True) or [node]) == 1:
+            return node
+    return path
+
+
+def export_instance_copies(copies, start, end, shot_dir):
+    """Write the instance copies to Alembic files of their own; returns the file names.
+
+    They cannot go in scene.abc: a copy is often named like the mesh it repeats (the door_L under
+    side_R, where side_R instances side_L), and the top level of one Alembic needs unique names.
+    Each file only needs its own names unique, so copies fill as few files as that allows.
+    Blender renames a clashing copy door_L.001; render.py finds its look by the name before the dot.
+    """
+    batches = []                      # [(names in the file, roots)]
+    for root in alembic_roots(list(dict.fromkeys(_unshared_root(c) for c in copies))):
+        name = short_name(root)
+        free = next((b for b in batches if name not in b[0]), None)
+        if free is None:
+            free = (set(), [])
+            batches.append(free)
+        free[0].add(name)
+        free[1].append(root)
+    files = []
+    for i, (_names, roots) in enumerate(batches, 1):
+        name = "scene.instances%d.abc" % i
+        export_alembic(roots, start, end, os.path.join(shot_dir, name))
+        files.append(name)
+    return files
+
+
 def smooth_level(transform):
     """Subdivision level of Maya's smooth mesh preview (the 3 key) on this object, 0 if off."""
     shape = _shape(transform, "mesh")
@@ -372,7 +421,10 @@ def export_shot(camera, start, end, shot_dir=None, settings=None, objects=None, 
         raise RuntimeError("Nothing to export: no visible meshes.")
 
     abc = os.path.join(shot_dir, "scene.abc")
-    export_alembic(alembic_roots(transforms), start, end, abc)
+    roots = alembic_roots(transforms)
+    export_alembic(roots, start, end, abc)
+    copies = looks_mod.instance_copies(transforms)
+    extra = export_instance_copies(copies, start, end, shot_dir)
 
     obj_info = []
     for t in transforms:
@@ -392,6 +444,9 @@ def export_shot(camera, start, end, shot_dir=None, settings=None, objects=None, 
         parts = looks_mod.material_parts(t)
         if parts:
             obj_info[-1]["parts"] = parts
+    by_path = {o["maya_path"]: o for o in obj_info}
+    for copy, original in copies.items():       # an instance looks like the mesh it repeats
+        obj_info.append(dict(by_path[original], name=short_name(copy), maya_path=copy, instance_of=original))
 
     st = dict(DEFAULT_SETTINGS)
     bg = scene_background()
@@ -409,6 +464,8 @@ def export_shot(camera, start, end, shot_dir=None, settings=None, objects=None, 
         "fps": _fps(),
         "resolution": _resolution(),
         "alembic": "scene.abc",
+        "alembic_extra": extra,          # instance copies whose names clash with scene.abc's
+
         "output": "frames/toon.####.png",
         "camera": camera_data(camera, frames),
         "lights": light_data(frames),

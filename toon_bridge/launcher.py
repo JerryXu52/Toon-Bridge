@@ -38,13 +38,21 @@ def _candidates():
 
 
 def saved_path():
+    """The Blender path chosen in the panel. mayapy (the batch command line) does not load the user's
+    preferences, so there it is read from userPrefs.mel, where Maya keeps it."""
     try:
         import maya.cmds as cmds
-        if cmds.optionVar(exists=OPTION_VAR):
-            return cmds.optionVar(query=OPTION_VAR)
     except ImportError:
-        pass
-    return None
+        return None
+    if cmds.optionVar(exists=OPTION_VAR):
+        return cmds.optionVar(query=OPTION_VAR)
+    try:
+        prefs = os.path.join(cmds.internalVar(userPrefDir=True), "userPrefs.mel")
+        with open(prefs, encoding="utf-8", errors="replace") as f:
+            m = re.search(r'-sv\s+"%s"\s+"((?:[^"\\]|\\.)*)"' % OPTION_VAR, f.read())
+        return m.group(1).replace('\\"', '"').replace("\\\\", "\\") if m else None
+    except (OSError, RuntimeError):
+        return None
 
 
 def save_path(path):
@@ -221,6 +229,7 @@ class BlenderJob(QtCore.QObject):
             self._line(line)
 
     def _line(self, line):
+        line = line.rstrip("\r")          # Blender on Windows ends lines with \r\n: frame paths kept the \r
         if not line.startswith("TOONBRIDGE"):
             if "Error" in line or "Traceback" in line:
                 self.errors.append(line)

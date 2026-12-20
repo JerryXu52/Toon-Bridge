@@ -80,6 +80,47 @@ def sensor(h_aperture_in, v_aperture_in, film_fit, res_w, res_h):
     return fit, w_mm, h_mm
 
 
+def film(cam, res_w, res_h):
+    """Everything about a Maya camera's film that changes the picture, as Blender camera settings.
+
+    `cam` holds the raw Maya values (exporter.camera_data). Returns a dict with sensor_fit,
+    sensor_width / sensor_height (mm), shift_x / shift_y, and for orthographic cameras ortho_scale (m).
+    Older shots without the extra keys convert exactly as before.
+
+      lensSqueezeRatio  widens the horizontal film back
+      cameraScale       scales the whole film back (a bigger camera sees more)
+      postScale         zooms the picture after the fit (2 = everything twice as big)
+      filmOffset        inches; moves the film like Blender's lens shift
+      filmTranslate     normalized: 1 = half the picture's width, on both axes (measured: tests/camera_cases.py)
+      device aspect     Maya fits the film to the device aspect, not to the pixel counts
+    """
+    squeeze = cam.get("squeeze", 1.0)
+    cscale = cam.get("camera_scale", 1.0)
+    post = cam.get("post_scale", 1.0) or 1.0
+    h_ap = cam["h_aperture"] * squeeze * cscale / post
+    v_ap = cam["v_aperture"] * cscale / post
+    aspect = cam.get("device_aspect") or float(res_w) / float(res_h)
+    fit, w_mm, h_mm = sensor(h_ap, v_ap, cam["film_fit"], aspect, 1.0)
+    # Blender's shift is a fraction of the fitted side, for x and y alike
+    fitted_in = h_ap if fit == "HORIZONTAL" else v_ap
+    view_w_in = fitted_in if fit == "HORIZONTAL" else fitted_in * aspect     # the picture's width on the film
+    off_h, off_v = cam.get("film_offset", (0.0, 0.0))
+    tr_h, tr_v = cam.get("film_translate", (0.0, 0.0))
+    shift_x = off_h / fitted_in + tr_h * 0.5 * view_w_in / fitted_in
+    shift_y = off_v / fitted_in + tr_v * 0.5 * view_w_in / fitted_in
+    out = {"sensor_fit": fit, "sensor_width": w_mm, "sensor_height": h_mm, "shift_x": shift_x, "shift_y": shift_y}
+    if cam.get("ortho"):
+        width = cam.get("ortho_width", 30.0) * CM_TO_M * cscale / post
+        out["ortho_scale"] = width if fit == "HORIZONTAL" else width / aspect
+    return out
+
+
+def pixel_aspect(res_w, res_h, device_aspect):
+    """(x, y) for Blender's pixel aspect. Maya's device aspect wider than the pixel counts means wide pixels."""
+    pa = device_aspect / (float(res_w) / float(res_h)) if device_aspect else 1.0
+    return (pa, 1.0) if pa >= 1.0 else (1.0, 1.0 / pa)
+
+
 def sun_strength(intensity):
     """Maya directional light intensity -> Blender sun strength (W/m^2).
 

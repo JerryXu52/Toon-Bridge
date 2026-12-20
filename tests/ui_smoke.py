@@ -79,10 +79,13 @@ panel.choose_style("pop", apply=False)
 panel.apply_style(overwrite=True)
 
 row = panel.obj_table.topLevelItem(0)
-combo = panel.obj_table.itemWidget(row, 1)
+check("rows show their look as text, with no widget per row",
+      row.text(1) and panel.obj_table.itemWidget(row, 1) is None)
+combo = panel.row_editor(row)          # what clicking the Look column opens
 target = row.data(0, QtCore.Qt.UserRole)
 combo.setCurrentIndex(combo.findData("manga_ink"))
 check("changing a row's look tags the object", looks.get_look(target) == "manga_ink")
+check("...and the row shows it", row.data(1, ui.LOOK_ROLE) == "manga_ink")
 
 check("Fix all clears the errors", panel.fix_all())
 panel.choose_style("flat")
@@ -103,7 +106,7 @@ rows = [panel.obj_table.topLevelItem(i) for i in range(panel.obj_table.topLevelI
 row = [r for r in rows if r.text(0) == "two_mats"][0]
 check("a mesh with two materials shows a row for each", row.childCount() == 2 and
       all(r.childCount() == 0 for r in rows if r is not row))
-combo = panel.obj_table.itemWidget(row.child(1), 1)
+combo = panel.row_editor(row.child(1))
 check("...following the object until told otherwise", combo.currentData() is None)
 sg = row.child(1).data(0, QtCore.Qt.UserRole + 1)
 combo.setCurrentIndex(combo.findData("flat_ink"))

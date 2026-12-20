@@ -10,8 +10,8 @@
 - **可控**：风格强度可按整个场景或单个物体调节，支持实时灯光同步，并带有节点式外观编辑器。
 - **界面语言**：English、简体中文、Español。
 
-**需要安装**：Autodesk Maya（已在 2026 上测试）和 [Blender](https://www.blender.org/download/) 4.2
-或更高版本（已在 5.3 上测试）。目前只在 macOS 上测试过，Windows 和 Linux 尚未测试。
+**需要安装**：Autodesk Maya（已在 2026 和 2027 上测试）和 [Blender](https://www.blender.org/download/) 4.2
+或更高版本（已在 5.3 上测试）。已在 macOS 和 Windows 上测试过，Linux 尚未测试。
 
 **获取方式**：下载[最新版本](https://github.com/JerryXu52/Toon-Bridge/releases/latest)，
 解压到一个固定的位置，然后把 `drag_into_maya.py` 拖进 Maya 视口。
@@ -244,7 +244,8 @@ blender -b --python blender/build_library.py -- --sheet docs/images/look_sheet.p
 
 | 检查 | 结果 |
 |---|---|
-| `python3 -m unittest discover tests`（转换计算） | 6/6 通过 |
+| `python3 -m unittest discover tests`（转换计算、节点图模型、外观、风格、多语言） | 39/39 通过 |
+| `mayapy tests/camera_cases.py`：胶片偏移、胶片平移、镜头挤压、摄影机缩放、后缩放、过扫描适配、正交摄影机、非方形像素、镜像实例；Maya Software 与 Blender 对比 | 9/9：98–99% 的像素一致，中心偏差不超过 1.1 像素 |
 | `blender -b --factory-startup --python tests/light_match_blender.py` | Maya 强度 1.0/0.5/1.5 → Blender 0.500/0.400/0.600，与 Maya 的 Lambert 结果在小数点后 3 位一致 |
 | `mayapy tests/camera_match.py 36`：Maya Software 与 Blender 渲染同一帧 | **99.20%** 的像素在“物体/背景”判断上一致；其余为 1 像素宽的抗锯齿边缘（[图片](docs/images/camera_match_36.png)） |
 | `mayapy tests/run_end_to_end.py --all` | 72/72 帧，1280×720，35 秒渲染完成；通过 |
@@ -253,7 +254,7 @@ blender -b --python blender/build_library.py -- --sheet docs/images/look_sheet.p
 | `blender -b --python tests/graph_roundtrip_blender.py` | 库中每个外观，以及一个包含框、转接点和节点组的节点图：节点树 → JSON → 重建 → 得到完全相同的 JSON |
 | `python3 -m unittest tests.test_graph_model` | 节点图编辑规则：名称唯一、新连接替换旧连接、删除节点时同时删除连线 |
 | `python3 -m unittest tests.test_lookdefs` | 库中每个外观都符合模板；旧格式可以转换；保存后再读取，内容一致 |
-| `mayapy tests/ui_smoke.py`：加载插件并操作真实面板 | 40/40：加载/卸载插件、风格卡片按名称指定外观、单独设置物体外观、全部修复、通过后台 Blender 渲染单帧和范围、查看器跟随时间轴、摄影机图像平面、导出 MP4 |
+| `mayapy tests/ui_smoke.py`：加载插件并操作真实面板 | 41/41：加载/卸载插件、风格卡片按名称指定外观、单独设置物体外观、全部修复、通过后台 Blender 渲染单帧和范围、查看器跟随时间轴、摄影机图像平面、导出 MP4 |
 | `mayapy tests/scene_setup_smoke.py` | 19/19：匹配之前的渲染、角色 + 载具场景（比例、地面、一套灯光）、场景和组的风格强度、标准光照；线条选项和强度在刷新、保存和重新打开后保持不变 |
 | `python3 tests/test_styles.py` | 按完整单词从名称推断外观：`Door_Rear` 不会被当成耳朵（ear），`Headlight` 不会被当成头（head） |
 | 在 Maya 2026 中通过真实面板对一辆 510 个网格的汽车进行现场测试（2026-12-16，[图片](docs/images/vehicle_test.jpg)） | 强度 40% 和 100%、实时同步下主光减半，以及*匹配之前的渲染*均可正常渲染，每帧 1920×1080 约 10–15 秒。渲染视图显示的像素值与文件完全一致（背景 192, 114, 206）；修复前显示为 208, 153, 199 |
@@ -320,7 +321,7 @@ HumanIK 绑定不起作用（关节由绑定驱动），因此变形效果只在
 * **Arnold 灯光**：可以转换区域光和天穹光，但亮度尚未与 Arnold 渲染结果对比。其他 Arnold 灯光以及天穹光的图像不会转换。
 * **相交处的 Freestyle 线条**：几何体互相穿插时（例如脚陷入地面）可能出现多余的线；这类镜头请使用 3D 描边。非常尖的顶端（例如圆锥）会缺少最后几个像素的描边。
 * **视口预览**只是粗略的 rampShader 替代效果，并非 EEVEE 的最终外观。
-* 只在 macOS 上与 Maya 和 Blender 一起使用过。在 Windows 和 Linux 上只运行单元测试。
+* 已在 macOS 和 Windows 11（Maya 2027.2、Blender 5.3.1）上与 Maya 和 Blender 一起使用过。在 Linux 上只运行单元测试。
 
 ## 接下来的计划
 
